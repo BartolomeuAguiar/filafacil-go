@@ -271,17 +271,21 @@ export function CadastrosPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-2xl font-bold text-slate-900">Cadastros & Estrutura</h2>
-        <p className="text-sm text-slate-500">Gerencie unidades, setores, serviços, tipos de local, prioridades, usuários e permissões de atendimento</p>
+        <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">Cadastros & Estrutura</h1>
+        <p className="mt-1 text-sm text-slate-500">
+          Gerencie unidades, setores, serviços, tipos de local, prioridades, usuários e permissões de atendimento
+        </p>
       </div>
 
-      <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
+      <div className="flex flex-wrap gap-1.5 rounded-2xl border border-slate-200/80 bg-white p-1.5 shadow-2xs">
         {tabs.map((t) => (
           <button
             key={t.key}
             onClick={() => selectTab(t.key)}
-            className={`rounded-lg px-3.5 py-2 text-sm font-medium transition ${
-              tab === t.key ? 'bg-blue-600 text-white shadow-sm' : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
+            className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
+              tab === t.key
+                ? 'bg-blue-700 text-white shadow-xs'
+                : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
             }`}
           >
             {t.label}
@@ -291,10 +295,10 @@ export function CadastrosPage() {
 
       {msg && (
         <div
-          className={`rounded-lg border px-4 py-3 text-sm ${
+          className={`rounded-xl border px-4 py-3 text-sm font-medium ${
             msgType === 'success'
               ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-              : 'border-red-200 bg-red-50 text-red-700'
+              : 'border-rose-200 bg-rose-50 text-rose-800'
           }`}
         >
           {msg}

@@ -208,41 +208,51 @@ export function ConfiguracoesPage({ user }: { user: User }) {
 
   return (
     <div className="space-y-6">
-      <div className="no-print space-y-4">
+      <div className="no-print space-y-5">
         <div>
-          <h2 className="text-2xl font-bold text-slate-900">Configurações do Sistema</h2>
-          <p className="text-sm text-slate-500">Impressão Térmica & Impressora, Painel TV & Voz e Active Directory / LDAP</p>
+          <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">Configurações do Sistema</h1>
+          <p className="mt-1 text-sm text-slate-500">
+            Personalize impressão térmica, painel TV com voz, integração LDAP e rotinas administrativas
+          </p>
         </div>
 
-        <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
+        <div className="inline-flex flex-wrap gap-1.5 rounded-2xl border border-slate-200/80 bg-white p-1.5 shadow-2xs">
           <button
             onClick={() => setTab('impressao')}
-            className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition ${
-              tab === 'impressao' ? 'bg-blue-600 text-white shadow-sm' : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+            className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
+              tab === 'impressao'
+                ? 'bg-blue-700 text-white shadow-xs'
+                : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
             }`}
           >
             <Printer className="h-4 w-4" /> Impressão & Impressora
           </button>
           <button
             onClick={() => setTab('painel')}
-            className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition ${
-              tab === 'painel' ? 'bg-blue-600 text-white shadow-sm' : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+            className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
+              tab === 'painel'
+                ? 'bg-blue-700 text-white shadow-xs'
+                : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
             }`}
           >
             <Monitor className="h-4 w-4" /> Painel TV & Voz
           </button>
           <button
             onClick={() => setTab('ad')}
-            className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition ${
-              tab === 'ad' ? 'bg-blue-600 text-white shadow-sm' : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+            className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
+              tab === 'ad'
+                ? 'bg-blue-700 text-white shadow-xs'
+                : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
             }`}
           >
             <Server className="h-4 w-4" /> Active Directory / LDAP
           </button>
           <button
             onClick={() => setTab('sistema')}
-            className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition ${
-              tab === 'sistema' ? 'bg-blue-600 text-white shadow-sm' : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+            className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
+              tab === 'sistema'
+                ? 'bg-rose-600 text-white shadow-xs'
+                : 'text-slate-600 hover:bg-rose-50 hover:text-rose-700'
             }`}
           >
             <AlertTriangle className="h-4 w-4" /> Gestão & Zona de Perigo
@@ -251,7 +261,7 @@ export function ConfiguracoesPage({ user }: { user: User }) {
 
         {msg && (
           <div
-            className={`rounded-lg border px-4 py-3 text-sm ${
+            className={`rounded-xl border px-4 py-3 text-sm font-medium ${
               msgType === 'success'
                 ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
                 : 'border-rose-200 bg-rose-50 text-rose-800'

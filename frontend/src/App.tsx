@@ -1,7 +1,8 @@
 import { Component, useEffect, useState, type ReactNode } from 'react';
-import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router-dom';
-import { BarChart3, Calendar, FileSpreadsheet, Headset, LogOut, Monitor, Settings2, ShieldCheck, Sliders, Smartphone, Tag, Ticket, Users } from 'lucide-react';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { AlertTriangle, RotateCw } from 'lucide-react';
 import { api, getToken, setToken, type User } from './api/client';
+import { AppShell } from './components/AppShell';
 import { LoginPage } from './pages/LoginPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { TriagemPage } from './pages/TriagemPage';
@@ -27,12 +28,20 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { hasError: boole
   render() {
     if (this.state.hasError) {
       return (
-        <div className="flex min-h-screen items-center justify-center bg-slate-50 p-6">
-          <div className="max-w-md rounded-2xl border border-rose-200 bg-white p-6 text-center shadow-sm space-y-3">
-            <h2 className="text-lg font-bold text-rose-700">Erro inesperado na interface</h2>
-            <p className="text-sm text-slate-600">{this.state.message}</p>
-            <button onClick={() => window.location.reload()} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white">
-              Recarregar
+        <div className="flex min-h-screen items-center justify-center bg-[#F4F6F9] p-6">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm space-y-4">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-rose-50 text-rose-600">
+              <AlertTriangle className="h-6 w-6" />
+            </div>
+            <div className="space-y-1">
+              <h2 className="text-lg font-bold text-slate-900">Algo deu errado na interface</h2>
+              <p className="text-sm text-slate-500">{this.state.message}</p>
+            </div>
+            <button
+              onClick={() => window.location.reload()}
+              className="inline-flex items-center gap-2 rounded-xl bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-800"
+            >
+              <RotateCw className="h-4 w-4" /> Recarregar página
             </button>
           </div>
         </div>
@@ -63,7 +72,14 @@ export function App() {
   }
 
   if (checking) {
-    return <div className="flex min-h-screen items-center justify-center text-sm text-slate-500">Carregando...</div>;
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#F4F6F9]">
+        <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-5 py-3.5 text-sm font-medium text-slate-600 shadow-xs">
+          <span className="h-4 w-4 animate-spin rounded-full border-2 border-slate-200 border-t-blue-700" />
+          Carregando FilaFácil...
+        </div>
+      </div>
+    );
   }
 
   return (
@@ -79,77 +95,21 @@ export function App() {
               !user ? (
                 <LoginPage onSuccess={setUser} />
               ) : (
-                <div className="min-h-screen bg-slate-50">
-                  <header className="no-print border-b border-slate-200 bg-white">
-                    <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3">
-                      <div className="flex flex-wrap items-center gap-4">
-                        <span className="text-lg font-bold text-blue-600">FilaFácil Go</span>
-                        <nav className="flex flex-wrap items-center gap-3 text-sm font-medium text-slate-600">
-                          <Link to="/dashboard" className="inline-flex items-center gap-1 hover:text-blue-600">
-                            <BarChart3 className="h-4 w-4" /> Dashboard
-                          </Link>
-                          <Link to="/triagem" className="inline-flex items-center gap-1 hover:text-blue-600">
-                            <Ticket className="h-4 w-4" /> Triagem
-                          </Link>
-                          <Link to="/atendimento" className="inline-flex items-center gap-1 hover:text-blue-600">
-                            <Headset className="h-4 w-4" /> Atendimento
-                          </Link>
-                          <Link to="/agendamentos" className="inline-flex items-center gap-1 hover:text-blue-600">
-                            <Calendar className="h-4 w-4" /> Agendamentos
-                          </Link>
-                          <Link to="/clientes" className="inline-flex items-center gap-1 hover:text-blue-600">
-                            <Users className="h-4 w-4" /> Clientes
-                          </Link>
-                          <Link to="/relatorios" className="inline-flex items-center gap-1 hover:text-blue-600">
-                            <FileSpreadsheet className="h-4 w-4" /> Relatórios
-                          </Link>
-                          <Link to="/cadastros" className="inline-flex items-center gap-1 hover:text-blue-600">
-                            <Settings2 className="h-4 w-4" /> Cadastros
-                          </Link>
-                          <Link to="/configuracoes" className="inline-flex items-center gap-1 hover:text-blue-600">
-                            <Sliders className="h-4 w-4" /> Configs
-                          </Link>
-                          <Link to="/auditoria" className="inline-flex items-center gap-1 hover:text-blue-600">
-                            <ShieldCheck className="h-4 w-4" /> Auditoria
-                          </Link>
-                          <Link to="/versao" className="inline-flex items-center gap-1 hover:text-blue-600">
-                            <Tag className="h-4 w-4" /> Versão
-                          </Link>
-                          <Link to="/painel" target="_blank" className="inline-flex items-center gap-1 hover:text-blue-600">
-                            <Monitor className="h-4 w-4" /> Painel TV
-                          </Link>
-                          <Link to="/totem" target="_blank" className="inline-flex items-center gap-1 hover:text-blue-600">
-                            <Smartphone className="h-4 w-4" /> Totem
-                          </Link>
-                        </nav>
-                      </div>
-                      <div className="flex items-center gap-3">
-                        <span className="text-xs text-slate-500">{user.nome_completo || user.username}</span>
-                        <button
-                          onClick={logout}
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
-                        >
-                          <LogOut className="h-3.5 w-3.5" /> Sair
-                        </button>
-                      </div>
-                    </div>
-                  </header>
-                  <main className="mx-auto max-w-7xl px-4 py-8">
-                    <Routes>
-                      <Route path="/dashboard" element={<DashboardPage />} />
-                      <Route path="/triagem" element={<TriagemPage />} />
-                      <Route path="/atendimento" element={<AtendimentoPage user={user} />} />
-                      <Route path="/agendamentos" element={<AgendamentoPage />} />
-                      <Route path="/clientes" element={<ClientesPage />} />
-                      <Route path="/relatorios" element={<RelatoriosPage />} />
-                      <Route path="/cadastros" element={<CadastrosPage />} />
-                      <Route path="/configuracoes" element={<ConfiguracoesPage user={user} />} />
-                      <Route path="/auditoria" element={<AuditoriaPage />} />
-                      <Route path="/versao" element={<VersaoPage />} />
-                      <Route path="*" element={<Navigate to="/dashboard" replace />} />
-                    </Routes>
-                  </main>
-                </div>
+                <AppShell user={user} onLogout={logout}>
+                  <Routes>
+                    <Route path="/dashboard" element={<DashboardPage />} />
+                    <Route path="/triagem" element={<TriagemPage />} />
+                    <Route path="/atendimento" element={<AtendimentoPage user={user} />} />
+                    <Route path="/agendamentos" element={<AgendamentoPage />} />
+                    <Route path="/clientes" element={<ClientesPage />} />
+                    <Route path="/relatorios" element={<RelatoriosPage />} />
+                    <Route path="/cadastros" element={<CadastrosPage />} />
+                    <Route path="/configuracoes" element={<ConfiguracoesPage user={user} />} />
+                    <Route path="/auditoria" element={<AuditoriaPage />} />
+                    <Route path="/versao" element={<VersaoPage />} />
+                    <Route path="*" element={<Navigate to="/dashboard" replace />} />
+                  </Routes>
+                </AppShell>
               )
             }
           />
