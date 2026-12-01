@@ -53,3 +53,23 @@ func TestAuthServiceJWT(t *testing.T) {
 		t.Fatalf("claims inesperadas: %+v", claims)
 	}
 }
+
+func TestPrinterESCPOSAndReceipt(t *testing.T) {
+	ticket := &domain.Atendimento{
+		UnidadeNome:       "Unidade Sede",
+		ServicoNome:       "Protocolo",
+		PrioridadeNome:    "Normal",
+		Senha:             "PR001",
+		CodigoVerificador: "ABCD-1234",
+		DataChegada:       time.Date(2026, 12, 1, 14, 30, 0, 0, time.UTC),
+	}
+	txt := FormatReceiptText(ticket, "FilaFácil", "Aguarde")
+	if len(txt) == 0 || txt == "" {
+		t.Fatal("cupom texto vazio")
+	}
+	b64 := BuildTicketESCPOSBase64(ticket, "FilaFácil", "Aguarde")
+	if len(b64) < 20 {
+		t.Fatalf("payload ESC/POS base64 inesperado: %s", b64)
+	}
+}
+

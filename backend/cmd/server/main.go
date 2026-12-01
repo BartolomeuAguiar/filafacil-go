@@ -65,6 +65,9 @@ func main() {
 	r.Get("/api/v1/catalogos", h.ListCatalogos)
 	r.Get("/api/v1/painel/snapshot", h.PainelSnapshot)
 	r.Get("/ws/painel", h.PainelWS)
+	r.Get("/api/v1/validacao/{codigo}", h.ValidarSenha)
+	r.Post("/api/v1/agendamentos/publico", h.CriarAgendamentoPublico)
+	r.Post("/api/v1/agendamentos/{id}/csat", h.AvaliarCSAT)
 
 	// Rotas autenticadas (JWT + RBAC)
 	r.Group(func(r chi.Router) {
@@ -73,8 +76,9 @@ func main() {
 		r.Get("/api/v1/auth/me", h.Me)
 		r.With(middleware.RequirePermission("dashboard", "visualizar")).Get("/api/v1/dashboard/stats", h.DashboardStats)
 
-		// Triagem
+		// Triagem & Cupom Térmico
 		r.With(middleware.RequirePermission("triagem", "criar")).Post("/api/v1/triagem/emitir", h.EmitTicket)
+		r.With(middleware.RequirePermission("triagem", "visualizar")).Get("/api/v1/triagem/{id}/cupom", h.TicketCupom)
 
 		// Atendimento
 		r.With(middleware.RequirePermission("atendimento", "visualizar")).Get("/api/v1/atendimento/fila", h.ListWaiting)
@@ -84,6 +88,22 @@ func main() {
 		r.With(middleware.RequirePermission("atendimento", "editar")).Post("/api/v1/atendimento/{id}/transferir", h.TransferTicket)
 		r.With(middleware.RequirePermission("atendimento", "editar")).Post("/api/v1/atendimento/{id}/desfazer", h.UndoTicket)
 		r.With(middleware.RequirePermission("atendimento", "editar")).Patch("/api/v1/atendimento/{id}/status", h.UpdateTicketStatus)
+
+		// Clientes
+		r.With(middleware.RequirePermission("atendimento", "visualizar")).Get("/api/v1/clientes", h.ListClientes)
+		r.With(middleware.RequirePermission("atendimento", "criar")).Post("/api/v1/clientes", h.CreateCliente)
+
+		// Agendamentos (Gestão & Check-in)
+		r.With(middleware.RequirePermission("triagem", "visualizar")).Get("/api/v1/agendamentos", h.ListAgendamentos)
+		r.With(middleware.RequirePermission("triagem", "criar")).Post("/api/v1/agendamentos/{id}/checkin", h.CheckinAgendamento)
+
+		// Relatórios & Exportação CSV
+		r.With(middleware.RequirePermission("relatorios", "visualizar")).Get("/api/v1/relatorios/atendimentos", h.RelatorioAtendimentos)
+		r.With(middleware.RequirePermission("relatorios", "visualizar")).Get("/api/v1/relatorios/exportar.csv", h.ExportarRelatorioCSV)
+
+		// Configurações
+		r.With(middleware.RequirePermission("configuracoes", "visualizar")).Get("/api/v1/configuracoes", h.GetConfiguracoes)
+		r.With(middleware.RequirePermission("configuracoes", "editar")).Put("/api/v1/configuracoes/{chave}", h.UpdateConfiguracao)
 
 		// CRUDs Estrutura & Cadastros
 		r.With(middleware.RequirePermission("estrutura", "visualizar")).Get("/api/v1/crud/unidades", h.CrudListUnidades)

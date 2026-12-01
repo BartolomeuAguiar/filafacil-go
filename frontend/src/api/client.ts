@@ -206,4 +206,46 @@ export const api = {
     createUser: (data: { username: string; password: string; nome_completo: string; nome_atendimento: string; email: string; role_id?: number; unidade_id?: number; is_superuser: boolean }) =>
       request<User>('/api/v1/crud/usuarios', { method: 'POST', body: JSON.stringify(data) }),
   },
+
+  clientes: {
+    list: (q = '') => request<{ items: { id: number; nome: string; tipo_documento: string; documento: string; telefone: string; email: string }[] }>(`/api/v1/clientes?q=${encodeURIComponent(q)}`),
+    create: (data: { nome: string; tipo_documento: string; documento: string; telefone: string; email: string }) =>
+      request<{ id: number }>('/api/v1/clientes', { method: 'POST', body: JSON.stringify(data) }),
+  },
+
+  agendamentos: {
+    list: () => request<{ items: { id: number; unidade_nome: string; servico_nome: string; nome_cidadao: string; documento: string; data_agendamento: string; horario: string; codigo_confirmacao: string; status: string; csat_nota?: number }[] }>('/api/v1/agendamentos'),
+    criarPublico: (data: { unidade_id: number; servico_id: number; nome_cidadao: string; documento: string; telefone: string; data_agendamento: string; horario: string }) =>
+      request<{ id: number; codigo_confirmacao: string }>('/api/v1/agendamentos/publico', { method: 'POST', body: JSON.stringify(data) }),
+    checkin: (id: number) => request<{ status: string; ticket: Atendimento }>(`/api/v1/agendamentos/${id}/checkin`, { method: 'POST' }),
+  },
+
+  relatorios: {
+    atendimentos: (dataInicio: string, dataFim: string, status = '') =>
+      request<{ items: { id: number; senha: string; servico: string; prioridade: string; unidade: string; atendente: string; status: string; data_chegada: string }[] }>(
+        `/api/v1/relatorios/atendimentos?data_inicio=${dataInicio}&data_fim=${dataFim}&status=${status}`,
+      ),
+    downloadCSV: async (dataInicio: string, dataFim: string) => {
+      const token = getToken();
+      const res = await fetch(`/api/v1/relatorios/exportar.csv?data_inicio=${dataInicio}&data_fim=${dataFim}`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `relatorio_${dataInicio}_${dataFim}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    },
+  },
+
+  configuracoes: {
+    getAll: () => request<Record<string, Record<string, unknown>>>('/api/v1/configuracoes'),
+    update: (chave: string, valor: Record<string, unknown>) =>
+      request<{ status: string }>(`/api/v1/configuracoes/${chave}`, { method: 'PUT', body: JSON.stringify(valor) }),
+  },
+
+  validarSenha: (codigo: string) =>
+    request<{ valido: boolean; ticket?: Atendimento }>(`/api/v1/validacao/${encodeURIComponent(codigo)}`),
 };

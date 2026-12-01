@@ -22,13 +22,18 @@ func Connect(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {
 }
 
 func RunMigrations(ctx context.Context, pool *pgxpool.Pool, migrationsDir string) error {
-	sqlPath := filepath.Join(migrationsDir, "0001_init.up.sql")
-	content, err := os.ReadFile(sqlPath)
+	files, err := filepath.Glob(filepath.Join(migrationsDir, "*.up.sql"))
 	if err != nil {
-		return fmt.Errorf("read migration %s: %w", sqlPath, err)
+		return fmt.Errorf("glob migrations: %w", err)
 	}
-	if _, err := pool.Exec(ctx, string(content)); err != nil {
-		return fmt.Errorf("exec migration: %w", err)
+	for _, sqlPath := range files {
+		content, err := os.ReadFile(sqlPath)
+		if err != nil {
+			return fmt.Errorf("read migration %s: %w", sqlPath, err)
+		}
+		if _, err := pool.Exec(ctx, string(content)); err != nil {
+			return fmt.Errorf("exec migration %s: %w", sqlPath, err)
+		}
 	}
 	return nil
 }
