@@ -157,7 +157,12 @@ export const api = {
       body: JSON.stringify({ unidade_id, servico_id, prioridade_id }),
     }),
   triagemCupom: (id: number) =>
-    request<{ ticket: Atendimento; texto: string; escpos_base64: string }>(`/api/v1/triagem/${id}/cupom`),
+    request<{
+      ticket: Atendimento;
+      config: { cabecalho: string; rodape: string; largura_papel: string; exibir_unidade: boolean; exibir_data_hora: boolean; exibir_qr_code: boolean };
+      texto: string;
+      escpos_base64: string;
+    }>(`/api/v1/triagem/${id}/cupom`),
   filaEspera: (unidade_id?: number) =>
     request<{ items: Atendimento[] }>(`/api/v1/atendimento/fila${unidade_id ? `?unidade_id=${unidade_id}` : ''}`),
   historicoOperador: () =>

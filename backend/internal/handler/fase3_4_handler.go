@@ -57,28 +57,35 @@ func (h *APIHandler) TicketCupom(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cabecalho := "FilaFácil Atendimento"
-	rodape := "Aguarde ser chamado no painel"
+	type impressaoCfg struct {
+		Cabecalho      string `json:"cabecalho"`
+		Rodape         string `json:"rodape"`
+		LarguraPapel   string `json:"largura_papel"`
+		ExibirUnidade  bool   `json:"exibir_unidade"`
+		ExibirDataHora bool   `json:"exibir_data_hora"`
+		ExibirQRCode   bool   `json:"exibir_qr_code"`
+	}
+	cfg := impressaoCfg{
+		Cabecalho:      "FilaFácil Atendimento",
+		Rodape:         "Aguarde ser chamado no painel",
+		LarguraPapel:   "80mm",
+		ExibirUnidade:  true,
+		ExibirDataHora: true,
+		ExibirQRCode:   true,
+	}
 	var cfgRaw []byte
 	if err := h.pool.QueryRow(r.Context(), `SELECT valor FROM configuracoes_sistema WHERE chave = 'impressao'`).Scan(&cfgRaw); err == nil {
-		var cfg struct {
-			Cabecalho string `json:"cabecalho"`
-			Rodape    string `json:"rodape"`
-		}
-		if json.Unmarshal(cfgRaw, &cfg) == nil {
-			if cfg.Cabecalho != "" {
-				cabecalho = cfg.Cabecalho
-			}
-			if cfg.Rodape != "" {
-				rodape = cfg.Rodape
-			}
-		}
+		_ = json.Unmarshal(cfgRaw, &cfg)
+	}
+	if cfg.LarguraPapel == "" {
+		cfg.LarguraPapel = "80mm"
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ticket":        ticket,
-		"texto":         service.FormatReceiptText(ticket, cabecalho, rodape),
-		"escpos_base64": service.BuildTicketESCPOSBase64(ticket, cabecalho, rodape),
+		"config":        cfg,
+		"texto":         service.FormatReceiptText(ticket, cfg.Cabecalho, cfg.Rodape),
+		"escpos_base64": service.BuildTicketESCPOSBase64(ticket, cfg.Cabecalho, cfg.Rodape),
 	})
 }
 

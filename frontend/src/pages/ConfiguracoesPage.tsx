@@ -66,6 +66,25 @@ export function ConfiguracoesPage() {
             <label className="mb-1 block text-xs font-medium text-slate-600">Rodapé do Cupom</label>
             <input value={String(impressao.rodape || '')} onChange={(e) => updateField('impressao', 'rodape', e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
           </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-600">Largura do Papel</label>
+            <select value={String(impressao.largura_papel || '80mm')} onChange={(e) => updateField('impressao', 'largura_papel', e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
+              <option value="80mm">80mm (Padrão)</option>
+              <option value="58mm">58mm (Compacta)</option>
+            </select>
+          </div>
+          <label className="flex items-center gap-2 text-xs">
+            <input type="checkbox" checked={impressao.exibir_unidade !== false} onChange={(e) => updateField('impressao', 'exibir_unidade', e.target.checked)} />
+            Exibir Unidade
+          </label>
+          <label className="flex items-center gap-2 text-xs">
+            <input type="checkbox" checked={impressao.exibir_data_hora !== false} onChange={(e) => updateField('impressao', 'exibir_data_hora', e.target.checked)} />
+            Exibir Data/Hora e Verificador
+          </label>
+          <label className="flex items-center gap-2 text-xs">
+            <input type="checkbox" checked={impressao.exibir_qr_code !== false} onChange={(e) => updateField('impressao', 'exibir_qr_code', e.target.checked)} />
+            Exibir QR Code
+          </label>
           <button onClick={() => salvar('impressao')} className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700">
             <Save className="h-3.5 w-3.5" /> Salvar Impressão
           </button>
