@@ -80,6 +80,22 @@ export interface Atendimento {
   status: string;
   data_chegada: string;
   data_chamada?: string;
+  prioridade_dinamica?: number;
+  tempo_espera_min?: number;
+}
+
+export interface GuicheAtivo {
+  sessao_id: number;
+  unidade_id: number;
+  unidade_nome: string;
+  user_id: number;
+  atendente_nome: string;
+  tipo_local_nome: string;
+  numero_local: string;
+  status: 'livre' | 'chamada' | 'em_atendimento' | string;
+  senha_atual?: string;
+  servico_atual?: string;
+  started_at: string;
 }
 
 export interface PainelEvent {
@@ -189,6 +205,8 @@ export const api = {
   versao: () => request<{ version: { version: string; codename: string; release_date: string }; changelog: { version: string; date: string; title: string; changes: string[] }[] }>('/api/v1/versao'),
   dashboardStats: (unidade_id = 0) =>
     request<DashboardStats>(`/api/v1/dashboard/stats?unidade_id=${unidade_id}`),
+  monitorFila: (unidade_id = 0) =>
+    request<{ fila: Atendimento[]; guiches: GuicheAtivo[] }>(`/api/v1/monitor/fila?unidade_id=${unidade_id}`),
   catalogos: () => request<Catalogos>('/api/v1/catalogos'),
   emitirSenha: (unidade_id: number, servico_id: number, prioridade_id: number, cliente_id?: number) =>
     request<Atendimento>('/api/v1/triagem/emitir', {
@@ -234,7 +252,7 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
-  chamarEspecifico: (id: number, payload: { tipo_local_id?: number; numero_local?: string }) =>
+  chamarEspecifico: (id: number, payload: { tipo_local_id?: number; numero_local?: string; justificativa?: string }) =>
     request<Atendimento>(`/api/v1/atendimento/${id}/chamar`, {
       method: 'POST',
       body: JSON.stringify(payload),

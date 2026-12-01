@@ -1,6 +1,24 @@
-import { useEffect, useRef, useState } from 'react';
-import { ArrowRightLeft, BellRing, CheckCircle, Lock, Play, Power, RefreshCw, RotateCcw, XCircle } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  ArrowRightLeft,
+  BellRing,
+  CheckCircle,
+  Clock,
+  Layers,
+  Lock,
+  Play,
+  Power,
+  RefreshCw,
+  RotateCcw,
+  TrendingUp,
+  Wifi,
+  WifiOff,
+  X,
+  XCircle,
+  Zap,
+} from 'lucide-react';
 import { api, type Atendimento, type Servico, type SessaoAtendimento, type TipoLocal, type User } from '../api/client';
+import { useQueueRealtime } from '../hooks/useQueueRealtime';
 
 export function AtendimentoPage({ user }: { user: User }) {
   const [sessao, setSessao] = useState<SessaoAtendimento | null>(null);
@@ -13,11 +31,16 @@ export function AtendimentoPage({ user }: { user: User }) {
   const [numeroLocal, setNumeroLocal] = useState(user.ultimo_numero_local || '01');
   const [transferServicoId, setTransferServicoId] = useState<number>(0);
   const [showTransfer, setShowTransfer] = useState(false);
+  const [agruparPorServico, setAgruparPorServico] = useState(true);
   const [msg, setMsg] = useState('');
   const [msgType, setMsgType] = useState<'success' | 'warning'>('warning');
   const [loading, setLoading] = useState(false);
   const [inicializado, setInicializado] = useState(false);
   const requestSeqRef = useRef(0);
+
+  // Modal de Chamada Específica (Fura-Fila com justificativa obrigatória)
+  const [furaFilaTarget, setFuraFilaTarget] = useState<Atendimento | null>(null);
+  const [furaFilaJustificativa, setFuraFilaJustificativa] = useState('');
 
   function showNotice(text: string, type: 'success' | 'warning' = 'warning') {
     setMsg(text);
@@ -41,7 +64,7 @@ export function AtendimentoPage({ user }: { user: User }) {
     }
   }
 
-  async function carregarDados() {
+  const carregarDados = useCallback(async () => {
     const seq = ++requestSeqRef.current;
     try {
       const [s, f, h] = await Promise.all([
@@ -65,7 +88,9 @@ export function AtendimentoPage({ user }: { user: User }) {
         setInicializado(true);
       }
     }
-  }
+  }, [user.unidade_id]);
+
+  const { connected: wsConnected } = useQueueRealtime(carregarDados, user.unidade_id || 1);
 
   useEffect(() => {
     api.catalogos().then((c) => {
@@ -75,9 +100,9 @@ export function AtendimentoPage({ user }: { user: User }) {
       if (c.servicos.length > 0) setTransferServicoId(c.servicos[0].id);
     });
     carregarDados();
-    const id = setInterval(carregarDados, 5000);
+    const id = setInterval(carregarDados, 15000);
     return () => clearInterval(id);
-  }, []);
+  }, [carregarDados]);
 
   async function iniciarSessao() {
     setLoading(true);
@@ -127,15 +152,28 @@ export function AtendimentoPage({ user }: { user: User }) {
     }
   }
 
-  async function chamarEspecifico(id: number) {
-    if (atual) return;
+  function abrirFuraFila(item: Atendimento) {
+    if (atual || !sessao) return;
+    setFuraFilaTarget(item);
+    setFuraFilaJustificativa('');
+  }
+
+  async function confirmarFuraFila() {
+    if (!furaFilaTarget || atual) return;
+    const just = furaFilaJustificativa.trim();
+    if (!just) {
+      showNotice('Informe uma justificativa para chamar uma senha fora da ordem da fila.', 'warning');
+      return;
+    }
     setLoading(true);
     setMsg('');
     requestSeqRef.current++;
     try {
-      const res = await api.chamarEspecifico(id, {});
+      const res = await api.chamarEspecifico(furaFilaTarget.id, { justificativa: just });
       setAtual(res);
-      showNotice(`Senha ${res.senha} chamada no painel.`, 'success');
+      setFuraFilaTarget(null);
+      setFuraFilaJustificativa('');
+      showNotice(`Senha ${res.senha} chamada especificamente no painel.`, 'success');
       await carregarDados();
     } catch (err) {
       showNotice(err instanceof Error ? err.message : 'Erro ao chamar senha específica', 'warning');
@@ -211,11 +249,80 @@ export function AtendimentoPage({ user }: { user: User }) {
     }
   }
 
+  const filaAgrupada = (() => {
+    const map = new Map<string, Atendimento[]>();
+    for (const item of fila) {
+      const key = item.servico_nome || 'Geral';
+      const arr = map.get(key) || [];
+      arr.push(item);
+      map.set(key, arr);
+    }
+    return Array.from(map.entries());
+  })();
+
+  const renderFilaRow = (item: Atendimento) => {
+    const espera = item.tempo_espera_min ?? 0;
+    const pts = item.prioridade_dinamica ?? item.prioridade_peso ?? 0;
+    return (
+      <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <span className="font-mono text-base font-bold text-slate-900">{item.senha}</span>
+            {!agruparPorServico && <span className="text-sm text-slate-600">{item.servico_nome}</span>}
+            <span
+              className="rounded-full px-2 py-0.5 text-[10px] font-bold text-white"
+              style={{ backgroundColor: item.prioridade_cor || '#2563EB' }}
+            >
+              {item.prioridade_nome}
+            </span>
+          </div>
+          {item.cliente_nome && <p className="text-xs text-slate-500 truncate">{item.cliente_nome}</p>}
+        </div>
+        <div className="flex items-center gap-2">
+          <span
+            title="Prioridade dinâmica acumulada por envelhecimento"
+            className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700"
+          >
+            <TrendingUp className="h-3 w-3 text-blue-600" /> {pts} pts
+          </span>
+          <span
+            title="Tempo de espera na fila"
+            className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold ${
+              espera > 15 ? 'bg-rose-100 text-rose-700' : 'bg-slate-100 text-slate-600'
+            }`}
+          >
+            <Clock className="h-3 w-3" /> {espera}m
+          </span>
+          <button
+            onClick={() => abrirFuraFila(item)}
+            disabled={!inicializado || loading || !!atual || !sessao}
+            title="Chamar esta senha específica com justificativa"
+            className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-100 disabled:opacity-40"
+          >
+            <Zap className="h-3 w-3" /> Chamar
+          </button>
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-bold text-slate-900">Mesa de Atendimento</h2>
+          <div className="flex items-center gap-2.5">
+            <h2 className="text-2xl font-bold text-slate-900">Mesa de Atendimento</h2>
+            <span
+              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
+                wsConnected
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                  : 'border-amber-200 bg-amber-50 text-amber-700'
+              }`}
+            >
+              {wsConnected ? <Wifi className="h-3 w-3" /> : <WifiOff className="h-3 w-3" />}
+              {wsConnected ? 'Ao Vivo' : 'Reconectando'}
+            </span>
+          </div>
           <p className="text-sm text-slate-500">Atendente: {user.nome_atendimento || user.username}</p>
         </div>
 
@@ -363,35 +470,42 @@ export function AtendimentoPage({ user }: { user: User }) {
 
       <div className="grid gap-6 lg:grid-cols-2">
         <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-          <div className="mb-4 flex items-center justify-between">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <h3 className="font-semibold text-slate-900">Fila de Espera ({fila.length})</h3>
-            <button onClick={carregarDados} className="text-xs font-medium text-blue-600 hover:underline">Atualizar</button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setAgruparPorServico((v) => !v)}
+                className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-50"
+              >
+                <Layers className="h-3 w-3" /> {agruparPorServico ? 'Ver Lista Geral' : 'Agrupar por Serviço'}
+              </button>
+              <button onClick={carregarDados} className="text-xs font-medium text-blue-600 hover:underline">
+                Atualizar
+              </button>
+            </div>
           </div>
           {fila.length === 0 ? (
             <p className="text-sm text-slate-500">Nenhuma senha aguardando para seus serviços.</p>
-          ) : (
-            <div className="divide-y divide-slate-100">
-              {fila.map((item) => (
-                <div key={item.id} className="flex items-center justify-between py-3">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-lg font-bold text-slate-900">{item.senha}</span>
-                      <span className="text-sm text-slate-600">{item.servico_nome}</span>
-                      <span className="rounded-full px-2 py-0.5 text-[11px] font-semibold text-white" style={{ backgroundColor: item.prioridade_cor || '#2563EB' }}>
-                        {item.prioridade_nome}
-                      </span>
-                    </div>
-                    {item.cliente_nome && <p className="text-xs text-slate-500">{item.cliente_nome}</p>}
+          ) : agruparPorServico ? (
+            <div className="space-y-4">
+              {filaAgrupada.map(([servicoNome, items]) => (
+                <div key={servicoNome} className="rounded-xl border border-slate-100 bg-slate-50/60 p-3">
+                  <div className="mb-1 flex items-center justify-between border-b border-slate-200/70 pb-1.5">
+                    <span className="text-xs font-bold uppercase tracking-wider text-slate-600">{servicoNome}</span>
+                    <span className="rounded-full bg-blue-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                      {items.length}
+                    </span>
                   </div>
-                  <button
-                    onClick={() => chamarEspecifico(item.id)}
-                    disabled={!inicializado || loading || !!atual || !sessao}
-                    className="rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-100 disabled:opacity-40"
-                  >
-                    Chamar
-                  </button>
+                  <div className="divide-y divide-slate-200/60">
+                    {items.map(renderFilaRow)}
+                  </div>
                 </div>
               ))}
+            </div>
+          ) : (
+            <div className="divide-y divide-slate-100">
+              {fila.map(renderFilaRow)}
             </div>
           )}
         </div>
@@ -422,6 +536,56 @@ export function AtendimentoPage({ user }: { user: User }) {
           )}
         </div>
       </div>
+
+      {/* Modal Fura-Fila (Chamada Específica com Justificativa Obrigatória) */}
+      {furaFilaTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white shadow-xl overflow-hidden">
+            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+              <div className="flex items-center gap-2">
+                <Zap className="h-5 w-5 text-amber-500" />
+                <h3 className="font-bold text-slate-900">Chamada Específica ({furaFilaTarget.senha})</h3>
+              </div>
+              <button onClick={() => setFuraFilaTarget(null)} className="text-slate-400 hover:text-slate-700">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="p-5 space-y-3">
+              <p className="text-xs text-slate-600">
+                Você está chamando a senha <strong>{furaFilaTarget.senha}</strong> ({furaFilaTarget.servico_nome}) fora da ordem automática. Esta ação será registrada na trilha de auditoria.
+              </p>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Justificativa obrigatória</label>
+                <textarea
+                  rows={3}
+                  value={furaFilaJustificativa}
+                  onChange={(e) => setFuraFilaJustificativa(e.target.value)}
+                  placeholder="Ex: Retorno de documentação, atendimento prioritário urgente..."
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  autoFocus
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3">
+              <button
+                type="button"
+                onClick={() => setFuraFilaTarget(null)}
+                className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={confirmarFuraFila}
+                disabled={loading || !furaFilaJustificativa.trim()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+              >
+                <Zap className="h-3.5 w-3.5" /> Confirmar Chamada
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

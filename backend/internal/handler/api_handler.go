@@ -155,6 +155,7 @@ func (h *APIHandler) EmitTicket(w http.ResponseWriter, r *http.Request) {
 	if u := middleware.CurrentUser(r); u != nil {
 		_ = h.audit.Log(r.Context(), &u.ID, u.Username, "CREATE", "Atendimento", strconv.FormatInt(ticket.ID, 10), map[string]string{"senha": ticket.Senha})
 	}
+	h.hub.Broadcast(domain.PainelEvent{Type: "fila_atualizada", UnidadeID: ticket.UnidadeID})
 	writeJSON(w, http.StatusCreated, ticket)
 }
 
@@ -227,6 +228,7 @@ func (h *APIHandler) StartSession(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 		return
 	}
+	h.hub.Broadcast(domain.PainelEvent{Type: "fila_atualizada", UnidadeID: ses.UnidadeID})
 	writeJSON(w, http.StatusOK, map[string]any{"session": ses})
 }
 
@@ -240,6 +242,7 @@ func (h *APIHandler) EndSession(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
+	h.hub.Broadcast(domain.PainelEvent{Type: "fila_atualizada"})
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ended"})
 }
 
@@ -270,7 +273,7 @@ func (h *APIHandler) CallNext(w http.ResponseWriter, r *http.Request) {
 	}
 
 	snap, _ := h.queue.GetPainelSnapshot(r.Context(), ses.UnidadeID, 0)
-	ev := domain.PainelEvent{Type: "chamada", Current: ticket}
+	ev := domain.PainelEvent{Type: "chamada", UnidadeID: ses.UnidadeID, Current: ticket}
 	if snap != nil {
 		ev.History = snap.History
 	}
@@ -305,11 +308,13 @@ func (h *APIHandler) UpdateTicketStatus(w http.ResponseWriter, r *http.Request) 
 	}
 	if body.Status == domain.StatusChamada {
 		snap, _ := h.queue.GetPainelSnapshot(r.Context(), ticket.UnidadeID, 0)
-		ev := domain.PainelEvent{Type: "chamada", Current: ticket}
+		ev := domain.PainelEvent{Type: "chamada", UnidadeID: ticket.UnidadeID, Current: ticket}
 		if snap != nil {
 			ev.History = snap.History
 		}
 		h.hub.Broadcast(ev)
+	} else {
+		h.hub.Broadcast(domain.PainelEvent{Type: "fila_atualizada", UnidadeID: ticket.UnidadeID})
 	}
 	writeJSON(w, http.StatusOK, ticket)
 }

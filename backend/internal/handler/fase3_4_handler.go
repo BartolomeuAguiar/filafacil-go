@@ -474,6 +474,7 @@ func (h *APIHandler) CheckinAgendamento(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	_, _ = h.pool.Exec(r.Context(), `UPDATE agendamentos SET status = 'checkin_realizado', atendimento_id = $1 WHERE id = $2`, ticket.ID, id)
+	h.hub.Broadcast(domain.PainelEvent{Type: "fila_atualizada", UnidadeID: ticket.UnidadeID})
 	writeJSON(w, http.StatusOK, map[string]any{"status": "checkin_realizado", "ticket": ticket})
 }
 

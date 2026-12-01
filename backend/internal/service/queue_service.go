@@ -307,15 +307,19 @@ func (s *QueueService) ListWaiting(ctx context.Context, unidadeID int, servicoID
 	rows, err := s.pool.Query(ctx,
 		`SELECT a.id, a.unidade_id, u.nome, sv.setor_id, a.servico_id, sv.nome, a.prioridade_id, p.nome, p.peso, p.cor_hex,
 		        a.cliente_id, cl.nome,
-		        a.sigla, a.numero, a.senha, a.codigo_verificador, a.status, a.data_chegada
+		        a.sigla, a.numero, a.senha, a.codigo_verificador, a.status, a.data_chegada,
+		        (p.peso + CASE WHEN p.fator_envelhecimento > 0
+		            THEN FLOOR(EXTRACT(EPOCH FROM (NOW() - a.data_chegada)) / 60.0 / p.fator_envelhecimento)::int
+		            ELSE 0 END) AS prioridade_dinamica,
+		        GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (NOW() - a.data_chegada)) / 60.0))::int AS tempo_espera_min
 		 FROM atendimentos a
 		 JOIN unidades u ON u.id = a.unidade_id
 		 JOIN servicos sv ON sv.id = a.servico_id
 		 JOIN prioridades p ON p.id = a.prioridade_id
 		 LEFT JOIN clientes cl ON cl.id = a.cliente_id
-		 WHERE a.unidade_id = $1 AND a.status = 'emitida'
+		 WHERE ($1 = 0 OR a.unidade_id = $1) AND a.status = 'emitida'
 		   AND ($2::boolean = true OR a.servico_id = ANY($3::int[]))
-		 ORDER BY p.peso DESC, a.data_chegada ASC
+		 ORDER BY prioridade_dinamica DESC, a.data_chegada ASC
 		 LIMIT 100`,
 		unidadeID, isSuperuser, servicoIDs,
 	)
@@ -333,6 +337,7 @@ func (s *QueueService) ListWaiting(ctx context.Context, unidadeID int, servicoID
 			&a.PrioridadeID, &a.PrioridadeNome, &a.PrioridadePeso, &a.PrioridadeCor,
 			&a.ClienteID, &clienteNome,
 			&a.Sigla, &a.Numero, &a.Senha, &a.CodigoVerificador, &a.Status, &a.DataChegada,
+			&a.PrioridadeDinamica, &a.TempoEsperaMin,
 		); err != nil {
 			return nil, err
 		}
@@ -342,6 +347,48 @@ func (s *QueueService) ListWaiting(ctx context.Context, unidadeID int, servicoID
 		list = append(list, a)
 	}
 	return list, nil
+}
+
+func (s *QueueService) ListActiveDesks(ctx context.Context, unidadeID int) ([]domain.GuicheAtivo, error) {
+	rows, err := s.pool.Query(ctx,
+		`SELECT sa.id, sa.unidade_id, u.nome, sa.user_id,
+		        COALESCE(NULLIF(us.nome_atendimento, ''), us.nome_completo, us.username),
+		        tl.nome, sa.numero_local, sa.started_at,
+		        COALESCE(act.status, 'livre'), COALESCE(act.senha, ''), COALESCE(act.servico_nome, '')
+		 FROM sessoes_atendimento sa
+		 JOIN unidades u ON u.id = sa.unidade_id
+		 JOIN users us ON us.id = sa.user_id
+		 JOIN tipos_local tl ON tl.id = sa.tipo_local_id
+		 LEFT JOIN LATERAL (
+		     SELECT a.status, a.senha, sv.nome AS servico_nome
+		     FROM atendimentos a
+		     JOIN servicos sv ON sv.id = a.servico_id
+		     WHERE a.atendente_id = sa.user_id AND a.status IN ('chamada', 'em_atendimento')
+		     ORDER BY COALESCE(a.data_inicio, a.data_chamada, a.data_chegada) DESC
+		     LIMIT 1
+		 ) act ON true
+		 WHERE sa.ativa = true AND ($1 = 0 OR sa.unidade_id = $1)
+		 ORDER BY u.nome, tl.nome, sa.numero_local`,
+		unidadeID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	desks := []domain.GuicheAtivo{}
+	for rows.Next() {
+		var d domain.GuicheAtivo
+		if err := rows.Scan(
+			&d.SessaoID, &d.UnidadeID, &d.UnidadeNome, &d.UserID,
+			&d.AtendenteNome, &d.TipoLocalNome, &d.NumeroLocal, &d.StartedAt,
+			&d.Status, &d.SenhaAtual, &d.ServicoAtual,
+		); err != nil {
+			return nil, err
+		}
+		desks = append(desks, d)
+	}
+	return desks, nil
 }
 
 func (s *QueueService) GetPainelSnapshot(ctx context.Context, unidadeID, setorID int) (*domain.PainelEvent, error) {

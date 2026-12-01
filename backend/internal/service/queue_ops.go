@@ -72,7 +72,7 @@ func (s *QueueService) GetActiveTicketByOperator(ctx context.Context, atendenteI
 	return s.GetByID(ctx, id)
 }
 
-func (s *QueueService) CallSpecific(ctx context.Context, id int64, atendenteID int, tipoLocalID *int, numeroLocal string) (*domain.Atendimento, error) {
+func (s *QueueService) CallSpecific(ctx context.Context, id int64, atendenteID int, tipoLocalID *int, numeroLocal string, justificativa string) (*domain.Atendimento, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return nil, err
@@ -116,8 +116,8 @@ func (s *QueueService) CallSpecific(ctx context.Context, id int64, atendenteID i
 
 	if _, err := tx.Exec(ctx,
 		`INSERT INTO historico_atendimentos (atendimento_id, usuario_id, acao, detalhes)
-		 VALUES ($1, $2, 'CHAMADA_ESPECIFICA', '{}'::jsonb)`,
-		id, atendenteID,
+		 VALUES ($1, $2, 'CHAMADA_ESPECIFICA', jsonb_build_object('justificativa', $3::text))`,
+		id, atendenteID, justificativa,
 	); err != nil {
 		return nil, err
 	}

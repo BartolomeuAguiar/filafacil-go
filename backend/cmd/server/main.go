@@ -85,6 +85,7 @@ func main() {
 
 		r.Get("/api/v1/auth/me", h.Me)
 		r.With(middleware.RequirePermission("dashboard", "visualizar")).Get("/api/v1/dashboard/stats", h.DashboardStats)
+		r.With(middleware.RequirePermission("dashboard", "visualizar")).Get("/api/v1/monitor/fila", h.MonitorFila)
 
 		// Triagem & Cupom Térmico
 		r.With(middleware.RequirePermission("triagem", "criar")).Post("/api/v1/triagem/emitir", h.EmitTicket)

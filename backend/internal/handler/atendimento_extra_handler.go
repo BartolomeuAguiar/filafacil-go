@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/BartolomeuAguiar/filafacil-go/backend/internal/domain"
 	"github.com/BartolomeuAguiar/filafacil-go/backend/internal/middleware"
@@ -19,6 +20,12 @@ func (h *APIHandler) CallSpecific(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "id inválido"})
 		return
 	}
+	var body struct {
+		Justificativa string `json:"justificativa"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	just := strings.TrimSpace(body.Justificativa)
+
 	ses, err := h.queue.GetActiveSession(r.Context(), u.ID)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -29,7 +36,7 @@ func (h *APIHandler) CallSpecific(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ticket, err := h.queue.CallSpecific(r.Context(), id, u.ID, &ses.TipoLocalID, ses.NumeroLocal)
+	ticket, err := h.queue.CallSpecific(r.Context(), id, u.ID, &ses.TipoLocalID, ses.NumeroLocal, just)
 	if err != nil {
 		status := http.StatusBadRequest
 		if errors.Is(err, service.ErrActiveTicketExists) {
@@ -39,11 +46,15 @@ func (h *APIHandler) CallSpecific(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	snap, _ := h.queue.GetPainelSnapshot(r.Context(), ticket.UnidadeID, 0)
-	ev := domain.PainelEvent{Type: "chamada", Current: ticket}
+	ev := domain.PainelEvent{Type: "chamada", UnidadeID: ticket.UnidadeID, Current: ticket}
 	if snap != nil {
 		ev.History = snap.History
 	}
 	h.hub.Broadcast(ev)
+	_ = h.audit.Log(r.Context(), &u.ID, u.Username, "CALL_SPECIFIC", "Atendimento", strconv.FormatInt(ticket.ID, 10), map[string]string{
+		"senha":         ticket.Senha,
+		"justificativa": just,
+	})
 	writeJSON(w, http.StatusOK, ticket)
 }
 
@@ -71,6 +82,7 @@ func (h *APIHandler) TransferTicket(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, status, map[string]string{"error": err.Error()})
 		return
 	}
+	h.hub.Broadcast(domain.PainelEvent{Type: "fila_atualizada", UnidadeID: ticket.UnidadeID})
 	writeJSON(w, http.StatusOK, ticket)
 }
 
@@ -86,6 +98,7 @@ func (h *APIHandler) UndoTicket(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
+	h.hub.Broadcast(domain.PainelEvent{Type: "fila_atualizada", UnidadeID: ticket.UnidadeID})
 	writeJSON(w, http.StatusOK, ticket)
 }
 
@@ -107,4 +120,22 @@ func (h *APIHandler) DashboardStats(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, stats)
+}
+
+func (h *APIHandler) MonitorFila(w http.ResponseWriter, r *http.Request) {
+	unidadeID, _ := strconv.Atoi(r.URL.Query().Get("unidade_id"))
+	fila, err := h.queue.ListWaiting(r.Context(), unidadeID, nil, true)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	guiches, err := h.queue.ListActiveDesks(r.Context(), unidadeID)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"fila":    fila,
+		"guiches": guiches,
+	})
 }

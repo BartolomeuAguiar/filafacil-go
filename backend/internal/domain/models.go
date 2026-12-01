@@ -118,9 +118,25 @@ type Atendimento struct {
 	Status            TicketStatus `json:"status"`
 	DataChegada       time.Time    `json:"data_chegada"`
 	DataChamada       *time.Time   `json:"data_chamada,omitempty"`
-	DataInicio        *time.Time   `json:"data_inicio,omitempty"`
-	DataFim           *time.Time   `json:"data_fim,omitempty"`
-	Observacao        string       `json:"observacao"`
+	DataInicio         *time.Time   `json:"data_inicio,omitempty"`
+	DataFim            *time.Time   `json:"data_fim,omitempty"`
+	Observacao         string       `json:"observacao"`
+	PrioridadeDinamica int          `json:"prioridade_dinamica,omitempty"`
+	TempoEsperaMin     int          `json:"tempo_espera_min"`
+}
+
+type GuicheAtivo struct {
+	SessaoID      int64     `json:"sessao_id"`
+	UnidadeID     int       `json:"unidade_id"`
+	UnidadeNome   string    `json:"unidade_nome"`
+	UserID        int       `json:"user_id"`
+	AtendenteNome string    `json:"atendente_nome"`
+	TipoLocalNome string    `json:"tipo_local_nome"`
+	NumeroLocal   string    `json:"numero_local"`
+	Status        string    `json:"status"` // "livre", "chamada", "em_atendimento"
+	SenhaAtual    string    `json:"senha_atual,omitempty"`
+	ServicoAtual  string    `json:"servico_atual,omitempty"`
+	StartedAt     time.Time `json:"started_at"`
 }
 
 type PainelEvent struct {
