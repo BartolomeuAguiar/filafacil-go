@@ -89,6 +89,11 @@ func main() {
 		// Triagem & Cupom Térmico
 		r.With(middleware.RequirePermission("triagem", "criar")).Post("/api/v1/triagem/emitir", h.EmitTicket)
 		r.With(middleware.RequirePermission("triagem", "visualizar")).Get("/api/v1/triagem/{id}/cupom", h.TicketCupom)
+		r.With(middleware.RequirePermission("triagem", "criar")).Post("/api/v1/triagem/{id}/imprimir", h.PrintTicketDirect)
+
+		// Impressora (Listagem e Teste)
+		r.With(middleware.RequirePermission("triagem", "visualizar")).Get("/api/v1/impressora/listar", h.ListSystemPrinters)
+		r.With(middleware.RequirePermission("triagem", "criar")).Post("/api/v1/impressora/testar", h.TestPrinter)
 
 		// Atendimento & Sessão com trava de local
 		r.With(middleware.RequirePermission("atendimento", "visualizar")).Get("/api/v1/atendimento/sessao", h.GetSession)

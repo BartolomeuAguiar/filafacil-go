@@ -89,6 +89,22 @@ export interface PainelEvent {
   };
 }
 
+export interface PrintConfig {
+  auto_imprimir?: boolean;
+  modo_conexao?: 'so_client' | 'ip_rede' | 'usb_raw' | 'servidor' | string;
+  impressora_padrao_nome?: string;
+  ip_impressora?: string;
+  porta_impressora?: number;
+  largura_papel: string;
+  logo_cabecalho?: string;
+  cabecalho: string;
+  rodape: string;
+  label_cidadao?: string;
+  exibir_unidade: boolean;
+  exibir_data_hora: boolean;
+  exibir_qr_code: boolean;
+}
+
 export interface Catalogos {
   unidades: Unidade[];
   setores: Setor[];
@@ -181,10 +197,23 @@ export const api = {
   triagemCupom: (id: number) =>
     request<{
       ticket: Atendimento;
-      config: { cabecalho: string; rodape: string; largura_papel: string; exibir_unidade: boolean; exibir_data_hora: boolean; exibir_qr_code: boolean };
+      config: PrintConfig;
       texto: string;
       escpos_base64: string;
     }>(`/api/v1/triagem/${id}/cupom`),
+  triagemImprimir: (id: number) =>
+    request<{ status: string; modo: string; message: string; impressora?: string }>(`/api/v1/triagem/${id}/imprimir`, {
+      method: 'POST',
+    }),
+  impressora: {
+    listar: () =>
+      request<{ status: string; metodo: string; count: number; impressoras: string[] }>('/api/v1/impressora/listar'),
+    testar: (override?: Partial<PrintConfig>) =>
+      request<{ status: string; modo: string; message: string; impressora?: string }>('/api/v1/impressora/testar', {
+        method: 'POST',
+        body: JSON.stringify(override || {}),
+      }),
+  },
   sessao: {
     get: () => request<{ session: SessaoAtendimento | null; active_ticket: Atendimento | null }>('/api/v1/atendimento/sessao'),
     start: (unidade_id: number, tipo_local_id: number, numero_local: string) =>

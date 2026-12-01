@@ -1,7 +1,9 @@
 package handler
 
 import (
+	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/csv"
 	"encoding/hex"
 	"encoding/json"
@@ -43,7 +45,17 @@ func SanitizeCSVCell(s string) string {
 	}
 }
 
-// --- Cupom Térmico ESC/POS ---
+// --- Cupom Térmico ESC/POS & Impressora ---
+
+func (h *APIHandler) loadPrintConfig(ctx context.Context) service.PrintConfig {
+	cfg := service.DefaultPrintConfig()
+	var cfgRaw []byte
+	if err := h.pool.QueryRow(ctx, `SELECT valor FROM configuracoes_sistema WHERE chave = 'impressao'`).Scan(&cfgRaw); err == nil {
+		_ = json.Unmarshal(cfgRaw, &cfg)
+	}
+	cfg.Normalize()
+	return cfg
+}
 
 func (h *APIHandler) TicketCupom(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
@@ -57,35 +69,100 @@ func (h *APIHandler) TicketCupom(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	type impressaoCfg struct {
-		Cabecalho      string `json:"cabecalho"`
-		Rodape         string `json:"rodape"`
-		LarguraPapel   string `json:"largura_papel"`
-		ExibirUnidade  bool   `json:"exibir_unidade"`
-		ExibirDataHora bool   `json:"exibir_data_hora"`
-		ExibirQRCode   bool   `json:"exibir_qr_code"`
-	}
-	cfg := impressaoCfg{
-		Cabecalho:      "FilaFácil Atendimento",
-		Rodape:         "Aguarde ser chamado no painel",
-		LarguraPapel:   "80mm",
-		ExibirUnidade:  true,
-		ExibirDataHora: true,
-		ExibirQRCode:   true,
-	}
-	var cfgRaw []byte
-	if err := h.pool.QueryRow(r.Context(), `SELECT valor FROM configuracoes_sistema WHERE chave = 'impressao'`).Scan(&cfgRaw); err == nil {
-		_ = json.Unmarshal(cfgRaw, &cfg)
-	}
-	if cfg.LarguraPapel == "" {
-		cfg.LarguraPapel = "80mm"
-	}
+	cfg := h.loadPrintConfig(r.Context())
+	escposBytes := service.BuildTicketESCPOSWithConfig(ticket, cfg)
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ticket":        ticket,
 		"config":        cfg,
-		"texto":         service.FormatReceiptText(ticket, cfg.Cabecalho, cfg.Rodape),
-		"escpos_base64": service.BuildTicketESCPOSBase64(ticket, cfg.Cabecalho, cfg.Rodape),
+		"texto":         service.FormatReceiptTextWithConfig(ticket, cfg),
+		"escpos_base64": base64.StdEncoding.EncodeToString(escposBytes),
+	})
+}
+
+func (h *APIHandler) PrintTicketDirect(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "id inválido"})
+		return
+	}
+	ticket, err := h.queue.GetByID(r.Context(), id)
+	if err != nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "atendimento não encontrado"})
+		return
+	}
+
+	cfg := h.loadPrintConfig(r.Context())
+	if cfg.ModoConexao == "ip_rede" {
+		payload := service.BuildTicketESCPOSWithConfig(ticket, cfg)
+		if err := service.PrintNetworkTCP(cfg.IPImpressora, cfg.PortaImpressora, payload); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"status": "error", "modo": cfg.ModoConexao, "error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"status":  "success",
+			"modo":    cfg.ModoConexao,
+			"message": fmt.Sprintf("Ticket %s enviado para %s:%d", ticket.Senha, cfg.IPImpressora, cfg.PortaImpressora),
+		})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":     "client_print",
+		"modo":       cfg.ModoConexao,
+		"impressora": cfg.ImpressoraPadraoNome,
+		"message":    "Use a impressão do navegador/cliente local para este modo de conexão.",
+	})
+}
+
+func (h *APIHandler) ListSystemPrinters(w http.ResponseWriter, r *http.Request) {
+	printers, metodo := service.ListSystemPrinters()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":      "success",
+		"metodo":      metodo,
+		"count":       len(printers),
+		"impressoras": printers,
+	})
+}
+
+func (h *APIHandler) TestPrinter(w http.ResponseWriter, r *http.Request) {
+	cfg := h.loadPrintConfig(r.Context())
+	// Permite sobrescrever parâmetros temporariamente com o payload do formulário antes de salvar
+	var override map[string]any
+	if err := json.NewDecoder(r.Body).Decode(&override); err == nil && len(override) > 0 {
+		if raw, err := json.Marshal(override); err == nil {
+			_ = json.Unmarshal(raw, &cfg)
+		}
+	}
+	cfg.Normalize()
+
+	if cfg.ModoConexao == "ip_rede" {
+		msg, err := service.PrintTestNetwork(cfg)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"status": "error",
+				"modo":   cfg.ModoConexao,
+				"error":  err.Error(),
+			})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"status":  "success",
+			"modo":    cfg.ModoConexao,
+			"message": msg,
+		})
+		return
+	}
+
+	alvo := cfg.ImpressoraPadraoNome
+	if alvo == "" {
+		alvo = "Padrão do SO"
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":     "success",
+		"modo":       cfg.ModoConexao,
+		"impressora": alvo,
+		"message":    fmt.Sprintf("Iniciando teste de impressão no dispositivo local '%s'...", alvo),
 	})
 }
 

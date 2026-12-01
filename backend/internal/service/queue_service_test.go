@@ -142,3 +142,51 @@ func TestValidateStatusTransition(t *testing.T) {
 		}
 	}
 }
+
+func TestValidatePrinterIP(t *testing.T) {
+	if err := ValidatePrinterIP("192.168.1.200"); err != nil {
+		t.Fatalf("IP LAN válido rejeitado: %v", err)
+	}
+	for _, bad := range []string{"", "nao-e-ip", "169.254.10.20", "224.0.0.1", "0.0.0.0"} {
+		if err := ValidatePrinterIP(bad); err == nil {
+			t.Fatalf("esperado rejeitar IP inválido/bloqueado %q", bad)
+		}
+	}
+}
+
+func TestBuildTicketESCPOSWithConfig(t *testing.T) {
+	cfg := DefaultPrintConfig()
+	cfg.LabelCidadao = "Paciente"
+	cfg.ExibirQRCode = true
+	ticket := &domain.Atendimento{
+		UnidadeNome:       "Unidade Central",
+		ServicoNome:       "Triagem",
+		PrioridadeNome:    "Preferencial",
+		ClienteNome:       "Maria Silva",
+		Senha:             "TR009",
+		CodigoVerificador: "1234-ABCD",
+		DataChegada:       time.Date(2026, 12, 1, 14, 0, 0, 0, time.UTC),
+	}
+	raw := BuildTicketESCPOSWithConfig(ticket, cfg)
+	if len(raw) < 40 {
+		t.Fatalf("payload ESC/POS muito curto: %d bytes", len(raw))
+	}
+	txt := FormatReceiptTextWithConfig(ticket, cfg)
+	if !containsSubstring(txt, "Paciente : Maria Silva") {
+		t.Fatalf("esperado rótulo personalizado no cupom texto, obtido:\n%s", txt)
+	}
+}
+
+func containsSubstring(s, sub string) bool {
+	return len(s) >= len(sub) && (s == sub || len(sub) == 0 || indexString(s, sub) >= 0)
+}
+
+func indexString(s, sub string) int {
+	for i := 0; i <= len(s)-len(sub); i++ {
+		if s[i:i+len(sub)] == sub {
+			return i
+		}
+	}
+	return -1
+}
+
