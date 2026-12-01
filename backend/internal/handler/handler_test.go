@@ -123,3 +123,28 @@ func TestDangerZoneRequiresSuperuser(t *testing.T) {
 	}
 }
 
+func TestAnalyticsHelpers(t *testing.T) {
+	if got := computePercent(3, 4); got != 75.0 {
+		t.Fatalf("computePercent(3,4) = %.1f, want 75.0", got)
+	}
+	if got := computePercent(1, 0); got != 0 {
+		t.Fatalf("computePercent(1,0) = %.1f, want 0", got)
+	}
+	if got := computeOccupancy(120, 60); got != 100.0 {
+		t.Fatalf("computeOccupancy cap = %.1f, want 100.0", got)
+	}
+	if got := computeOccupancy(30, 60); got != 50.0 {
+		t.Fatalf("computeOccupancy(30,60) = %.1f, want 50.0", got)
+	}
+	if got := formatFloatBR(12.34); got != "12,3" {
+		t.Fatalf("formatFloatBR(12.34) = %q, want 12,3", got)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/relatorios/resumo?data_inicio=2026-01-01&data_fim=2026-01-31&unidade_id=2&servico_id=5&page=2&limit=50", nil)
+	f := parseReportFilters(req)
+	if f.DataInicio != "2026-01-01" || f.DataFim != "2026-01-31" || f.UnidadeID != 2 || f.ServicoID != 5 || f.Page != 2 || f.Limit != 50 {
+		t.Fatalf("parseReportFilters inesperado: %+v", f)
+	}
+}
+
+

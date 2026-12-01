@@ -98,10 +98,10 @@ func (h *APIHandler) ListCatalogos(w http.ResponseWriter, r *http.Request) {
 	}
 
 	servicos := []domain.Servico{}
-	if rows, err := h.pool.Query(ctx, `SELECT id, setor_id, nome, sigla, descricao, ativo FROM servicos WHERE ativo = true ORDER BY nome`); err == nil {
+	if rows, err := h.pool.Query(ctx, `SELECT id, setor_id, nome, sigla, descricao, sla_espera_min, sla_atendimento_min, ativo FROM servicos WHERE ativo = true ORDER BY nome`); err == nil {
 		for rows.Next() {
 			var sv domain.Servico
-			_ = rows.Scan(&sv.ID, &sv.SetorID, &sv.Nome, &sv.Sigla, &sv.Descricao, &sv.Ativo)
+			_ = rows.Scan(&sv.ID, &sv.SetorID, &sv.Nome, &sv.Sigla, &sv.Descricao, &sv.SLAEsperaMin, &sv.SLAAtendimentoMin, &sv.Ativo)
 			servicos = append(servicos, sv)
 		}
 		rows.Close()

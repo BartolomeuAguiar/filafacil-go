@@ -46,6 +46,8 @@ export interface Servico {
   nome: string;
   sigla: string;
   descricao: string;
+  sla_espera_min?: number;
+  sla_atendimento_min?: number;
 }
 
 export interface Prioridade {
@@ -67,6 +69,8 @@ export interface Atendimento {
   setor_id?: number;
   servico_id: number;
   servico_nome?: string;
+  sla_espera_min?: number;
+  sla_atendimento_min?: number;
   prioridade_nome?: string;
   prioridade_peso?: number;
   prioridade_cor?: string;
@@ -80,6 +84,9 @@ export interface Atendimento {
   status: string;
   data_chegada: string;
   data_chamada?: string;
+  data_inicio?: string;
+  data_fim?: string;
+  observacao?: string;
   prioridade_dinamica?: number;
   tempo_espera_min?: number;
 }
@@ -95,6 +102,7 @@ export interface GuicheAtivo {
   status: 'livre' | 'chamada' | 'em_atendimento' | string;
   senha_atual?: string;
   servico_atual?: string;
+  minutos_no_status?: number;
   started_at: string;
 }
 
@@ -172,6 +180,12 @@ export interface ServiceStat {
   total: number;
 }
 
+export interface HourlyStat {
+  hora: number;
+  emitidas: number;
+  encerradas: number;
+}
+
 export interface DashboardStats {
   total_hoje: number;
   aguardando: number;
@@ -179,7 +193,163 @@ export interface DashboardStats {
   encerradas: number;
   nao_compareceu: number;
   tempo_medio_espera_min: number;
+  tempo_medio_atendimento_min: number;
+  taxa_abandono_pct: number;
+  sla_percent: number;
+  senhas_alerta_sla: number;
   por_servico: ServiceStat[];
+  por_hora: HourlyStat[];
+}
+
+export interface ReportFilterParams {
+  data_inicio: string;
+  data_fim: string;
+  unidade_id?: number;
+  setor_id?: number;
+  servico_id?: number;
+  atendente_id?: number;
+  prioridade_id?: number;
+  status?: string;
+  q?: string;
+  page?: number;
+  limit?: number;
+}
+
+export interface RelatorioResumoResp {
+  total_emitidas: number;
+  encerradas: number;
+  nao_compareceu: number;
+  canceladas: number;
+  em_aberto: number;
+  taxa_conclusao_pct: number;
+  taxa_abandono_pct: number;
+  sla_percent: number;
+  tme_medio_min: number;
+  tme_p50_min: number;
+  tme_p90_min: number;
+  tme_max_min: number;
+  tma_medio_min: number;
+  tmt_medio_min: number;
+  total_transferencias: number;
+  total_reclassificacoes: number;
+  total_fura_filas: number;
+  total_desfeitos: number;
+  serie_diaria: {
+    data: string;
+    emitidas: number;
+    encerradas: number;
+    nao_compareceu: number;
+    tme_medio_min: number;
+  }[];
+  por_prioridade: {
+    prioridade_nome: string;
+    cor_hex: string;
+    total: number;
+    tme_medio_min: number;
+    sla_percent: number;
+  }[];
+}
+
+export interface UnidadeAnaliticaRow {
+  unidade_id: number;
+  unidade_nome: string;
+  codigo: string;
+  total: number;
+  encerradas: number;
+  nao_compareceu: number;
+  taxa_conclusao_pct: number;
+  taxa_abandono_pct: number;
+  tme_medio_min: number;
+  tme_p90_min: number;
+  tma_medio_min: number;
+  sla_percent: number;
+  atendentes_ativos: number;
+}
+
+export interface AtendenteAnaliticoRow {
+  atendente_id: number;
+  atendente_nome: string;
+  username: string;
+  unidade_nome: string;
+  total_chamadas: number;
+  encerradas: number;
+  nao_compareceu: number;
+  tme_medio_min: number;
+  tma_medio_min: number;
+  tempo_atendimento_total_min: number;
+  tempo_logado_min: number;
+  taxa_ocupacao_pct: number;
+  transferencias: number;
+  fura_filas: number;
+}
+
+export interface ServicoAnaliticoRow {
+  servico_id: number;
+  servico_nome: string;
+  sigla: string;
+  setor_nome: string;
+  sla_espera_min: number;
+  sla_atendimento_min: number;
+  total: number;
+  encerradas: number;
+  nao_compareceu: number;
+  taxa_abandono_pct: number;
+  tme_medio_min: number;
+  tme_max_min: number;
+  tma_medio_min: number;
+  sla_percent: number;
+}
+
+export interface HorariosPicoResp {
+  celulas: { dia_semana: number; hora: number; total: number; tme_medio_min: number }[];
+  por_hora: { hora: number; total: number; encerradas: number; tme_medio_min: number }[];
+  pico_dia: number;
+  pico_hora: number;
+  pico_volume: number;
+}
+
+export interface RelatorioDetalhadoRow {
+  id: number;
+  senha: string;
+  unidade: string;
+  setor: string;
+  servico: string;
+  prioridade: string;
+  cliente: string;
+  documento: string;
+  atendente: string;
+  local: string;
+  status: string;
+  data_chegada: string;
+  data_chamada?: string;
+  data_inicio?: string;
+  data_fim?: string;
+  espera_min?: number;
+  atendimento_min?: number;
+  permanencia_min?: number;
+  sla_atingido?: boolean;
+  observacao: string;
+}
+
+function buildReportQuery(f: ReportFilterParams, extra?: Record<string, string>): string {
+  const qs = new URLSearchParams();
+  qs.set('data_inicio', f.data_inicio);
+  qs.set('data_fim', f.data_fim);
+  if (f.unidade_id) qs.set('unidade_id', String(f.unidade_id));
+  if (f.setor_id) qs.set('setor_id', String(f.setor_id));
+  if (f.servico_id) qs.set('servico_id', String(f.servico_id));
+  if (f.atendente_id) qs.set('atendente_id', String(f.atendente_id));
+  if (f.prioridade_id) qs.set('prioridade_id', String(f.prioridade_id));
+  if (f.status) qs.set('status', f.status);
+  if (f.q) qs.set('q', f.q);
+  if (f.page) qs.set('page', String(f.page));
+  if (f.limit) qs.set('limit', String(f.limit));
+  if (extra) {
+    for (const [k, v] of Object.entries(extra)) {
+      if (v) qs.set(k, v);
+    }
+  }
+  return qs.toString();
 }
 
 export interface Setor {
@@ -379,20 +549,31 @@ export const api = {
   },
 
   relatorios: {
-    atendimentos: (dataInicio: string, dataFim: string, status = '') =>
-      request<{ items: { id: number; senha: string; servico: string; prioridade: string; unidade: string; atendente: string; status: string; data_chegada: string }[] }>(
-        `/api/v1/relatorios/atendimentos?data_inicio=${dataInicio}&data_fim=${dataFim}&status=${status}`,
+    opcoes: () => request<{ atendentes: { id: number; nome: string; username: string }[] }>('/api/v1/relatorios/opcoes'),
+    resumo: (f: ReportFilterParams) =>
+      request<RelatorioResumoResp>(`/api/v1/relatorios/resumo?${buildReportQuery(f)}`),
+    porUnidade: (f: ReportFilterParams) =>
+      request<{ items: UnidadeAnaliticaRow[] }>(`/api/v1/relatorios/por-unidade?${buildReportQuery(f)}`),
+    porAtendente: (f: ReportFilterParams) =>
+      request<{ items: AtendenteAnaliticoRow[] }>(`/api/v1/relatorios/por-atendente?${buildReportQuery(f)}`),
+    porServico: (f: ReportFilterParams) =>
+      request<{ items: ServicoAnaliticoRow[] }>(`/api/v1/relatorios/por-servico?${buildReportQuery(f)}`),
+    horariosPico: (f: ReportFilterParams) =>
+      request<HorariosPicoResp>(`/api/v1/relatorios/horarios-pico?${buildReportQuery(f)}`),
+    atendimentos: (f: ReportFilterParams) =>
+      request<{ items: RelatorioDetalhadoRow[]; total: number; page: number; limit: number }>(
+        `/api/v1/relatorios/atendimentos?${buildReportQuery(f)}`,
       ),
-    downloadCSV: async (dataInicio: string, dataFim: string) => {
+    downloadCSV: async (f: ReportFilterParams, tipo: 'detalhado' | 'unidades' | 'atendentes' | 'servicos' = 'detalhado') => {
       const token = getToken();
-      const res = await fetch(`/api/v1/relatorios/exportar.csv?data_inicio=${dataInicio}&data_fim=${dataFim}`, {
+      const res = await fetch(`/api/v1/relatorios/exportar.csv?${buildReportQuery(f, { tipo })}`, {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `relatorio_${dataInicio}_${dataFim}.csv`;
+      a.download = `relatorio_${tipo}_${f.data_inicio}_${f.data_fim}.csv`;
       a.click();
       URL.revokeObjectURL(url);
     },

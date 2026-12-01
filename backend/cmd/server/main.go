@@ -120,7 +120,13 @@ func main() {
 		// r.With(middleware.RequirePermission("triagem", "visualizar")).Get("/api/v1/agendamentos", h.ListAgendamentos)
 		// r.With(middleware.RequirePermission("triagem", "criar")).Post("/api/v1/agendamentos/{id}/checkin", h.CheckinAgendamento)
 
-		// Relatórios & Exportação CSV
+		// Relatórios Analíticos & Exportação CSV
+		r.With(middleware.RequirePermission("relatorios", "visualizar")).Get("/api/v1/relatorios/opcoes", h.RelatorioOpcoes)
+		r.With(middleware.RequirePermission("relatorios", "visualizar")).Get("/api/v1/relatorios/resumo", h.RelatorioResumo)
+		r.With(middleware.RequirePermission("relatorios", "visualizar")).Get("/api/v1/relatorios/por-unidade", h.RelatorioPorUnidade)
+		r.With(middleware.RequirePermission("relatorios", "visualizar")).Get("/api/v1/relatorios/por-atendente", h.RelatorioPorAtendente)
+		r.With(middleware.RequirePermission("relatorios", "visualizar")).Get("/api/v1/relatorios/por-servico", h.RelatorioPorServico)
+		r.With(middleware.RequirePermission("relatorios", "visualizar")).Get("/api/v1/relatorios/horarios-pico", h.RelatorioHorariosPico)
 		r.With(middleware.RequirePermission("relatorios", "visualizar")).Get("/api/v1/relatorios/atendimentos", h.RelatorioAtendimentos)
 		r.With(middleware.RequirePermission("relatorios", "visualizar")).Get("/api/v1/relatorios/exportar.csv", h.ExportarRelatorioCSV)
 

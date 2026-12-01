@@ -262,7 +262,8 @@ func (s *QueueService) GetByID(ctx context.Context, id int64) (*domain.Atendimen
 	var a domain.Atendimento
 	var atendenteNome, tipoLocalNome, clienteNome *string
 	err := s.pool.QueryRow(ctx,
-		`SELECT a.id, a.unidade_id, u.nome, sv.setor_id, a.servico_id, sv.nome, a.prioridade_id, p.nome, p.peso, p.cor_hex,
+		`SELECT a.id, a.unidade_id, u.nome, sv.setor_id, a.servico_id, sv.nome, sv.sla_espera_min, sv.sla_atendimento_min,
+		        a.prioridade_id, p.nome, p.peso, p.cor_hex,
 		        a.cliente_id, cl.nome,
 		        a.atendente_id, COALESCE(NULLIF(us.nome_atendimento, ''), us.nome_completo, us.username),
 		        a.tipo_local_id, tl.nome, a.numero_local, a.sigla, a.numero, a.senha, a.codigo_verificador,
@@ -277,7 +278,7 @@ func (s *QueueService) GetByID(ctx context.Context, id int64) (*domain.Atendimen
 		 WHERE a.id = $1`,
 		id,
 	).Scan(
-		&a.ID, &a.UnidadeID, &a.UnidadeNome, &a.SetorID, &a.ServicoID, &a.ServicoNome,
+		&a.ID, &a.UnidadeID, &a.UnidadeNome, &a.SetorID, &a.ServicoID, &a.ServicoNome, &a.SLAEsperaMin, &a.SLAAtendimentoMin,
 		&a.PrioridadeID, &a.PrioridadeNome, &a.PrioridadePeso, &a.PrioridadeCor,
 		&a.ClienteID, &clienteNome,
 		&a.AtendenteID, &atendenteNome, &a.TipoLocalID, &tipoLocalNome, &a.NumeroLocal,
@@ -305,7 +306,8 @@ func (s *QueueService) ListWaiting(ctx context.Context, unidadeID int, servicoID
 	}
 
 	rows, err := s.pool.Query(ctx,
-		`SELECT a.id, a.unidade_id, u.nome, sv.setor_id, a.servico_id, sv.nome, a.prioridade_id, p.nome, p.peso, p.cor_hex,
+		`SELECT a.id, a.unidade_id, u.nome, sv.setor_id, a.servico_id, sv.nome, sv.sla_espera_min, sv.sla_atendimento_min,
+		        a.prioridade_id, p.nome, p.peso, p.cor_hex,
 		        a.cliente_id, cl.nome,
 		        a.sigla, a.numero, a.senha, a.codigo_verificador, a.status, a.data_chegada,
 		        (p.peso + CASE WHEN p.fator_envelhecimento > 0
@@ -333,7 +335,7 @@ func (s *QueueService) ListWaiting(ctx context.Context, unidadeID int, servicoID
 		var a domain.Atendimento
 		var clienteNome *string
 		if err := rows.Scan(
-			&a.ID, &a.UnidadeID, &a.UnidadeNome, &a.SetorID, &a.ServicoID, &a.ServicoNome,
+			&a.ID, &a.UnidadeID, &a.UnidadeNome, &a.SetorID, &a.ServicoID, &a.ServicoNome, &a.SLAEsperaMin, &a.SLAAtendimentoMin,
 			&a.PrioridadeID, &a.PrioridadeNome, &a.PrioridadePeso, &a.PrioridadeCor,
 			&a.ClienteID, &clienteNome,
 			&a.Sigla, &a.Numero, &a.Senha, &a.CodigoVerificador, &a.Status, &a.DataChegada,
@@ -354,19 +356,27 @@ func (s *QueueService) ListActiveDesks(ctx context.Context, unidadeID int) ([]do
 		`SELECT sa.id, sa.unidade_id, u.nome, sa.user_id,
 		        COALESCE(NULLIF(us.nome_atendimento, ''), us.nome_completo, us.username),
 		        tl.nome, sa.numero_local, sa.started_at,
-		        COALESCE(act.status, 'livre'), COALESCE(act.senha, ''), COALESCE(act.servico_nome, '')
+		        COALESCE(act.status, 'livre'), COALESCE(act.senha, ''), COALESCE(act.servico_nome, ''),
+		        GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (NOW() - COALESCE(act.ref_time, last_fin.last_fim, sa.started_at))) / 60.0))::int AS minutos_no_status
 		 FROM sessoes_atendimento sa
 		 JOIN unidades u ON u.id = sa.unidade_id
 		 JOIN users us ON us.id = sa.user_id
 		 JOIN tipos_local tl ON tl.id = sa.tipo_local_id
 		 LEFT JOIN LATERAL (
-		     SELECT a.status, a.senha, sv.nome AS servico_nome
+		     SELECT a.status, a.senha, sv.nome AS servico_nome, COALESCE(a.data_inicio, a.data_chamada, a.data_chegada) AS ref_time
 		     FROM atendimentos a
 		     JOIN servicos sv ON sv.id = a.servico_id
 		     WHERE a.atendente_id = sa.user_id AND a.status IN ('chamada', 'em_atendimento')
 		     ORDER BY COALESCE(a.data_inicio, a.data_chamada, a.data_chegada) DESC
 		     LIMIT 1
 		 ) act ON true
+		 LEFT JOIN LATERAL (
+		     SELECT a.data_fim AS last_fim
+		     FROM atendimentos a
+		     WHERE a.atendente_id = sa.user_id AND a.data_fim IS NOT NULL
+		     ORDER BY a.data_fim DESC
+		     LIMIT 1
+		 ) last_fin ON true
 		 WHERE sa.ativa = true AND ($1 = 0 OR sa.unidade_id = $1)
 		 ORDER BY u.nome, tl.nome, sa.numero_local`,
 		unidadeID,
@@ -382,7 +392,7 @@ func (s *QueueService) ListActiveDesks(ctx context.Context, unidadeID int) ([]do
 		if err := rows.Scan(
 			&d.SessaoID, &d.UnidadeID, &d.UnidadeNome, &d.UserID,
 			&d.AtendenteNome, &d.TipoLocalNome, &d.NumeroLocal, &d.StartedAt,
-			&d.Status, &d.SenhaAtual, &d.ServicoAtual,
+			&d.Status, &d.SenhaAtual, &d.ServicoAtual, &d.MinutosNoStatus,
 		); err != nil {
 			return nil, err
 		}

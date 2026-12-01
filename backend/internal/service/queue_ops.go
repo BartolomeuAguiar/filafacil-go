@@ -318,26 +318,47 @@ func (s *QueueService) ListOperatorHistory(ctx context.Context, atendenteID int,
 }
 
 func (s *QueueService) GetDashboardStats(ctx context.Context, unidadeID int) (*domain.DashboardStats, error) {
-	stats := &domain.DashboardStats{PorServico: []domain.ServiceStat{}}
+	stats := &domain.DashboardStats{
+		PorServico: []domain.ServiceStat{},
+		PorHora:    []domain.HourlyStat{},
+	}
 
+	var chamadosHoje, dentroSLA int
 	err := s.pool.QueryRow(ctx,
 		`SELECT
-			COUNT(*) FILTER (WHERE data_chegada::date = CURRENT_DATE),
-			COUNT(*) FILTER (WHERE status = 'emitida' AND data_chegada::date = CURRENT_DATE),
-			COUNT(*) FILTER (WHERE status IN ('chamada', 'em_atendimento') AND data_chegada::date = CURRENT_DATE),
-			COUNT(*) FILTER (WHERE status = 'encerrada' AND data_chegada::date = CURRENT_DATE),
-			COUNT(*) FILTER (WHERE status = 'nao_compareceu' AND data_chegada::date = CURRENT_DATE),
-			COALESCE(AVG(EXTRACT(EPOCH FROM (data_chamada - data_chegada)) / 60.0)
-				FILTER (WHERE data_chamada IS NOT NULL AND data_chegada::date = CURRENT_DATE), 0)
-		 FROM atendimentos
-		 WHERE ($1 = 0 OR unidade_id = $1)`,
+			COUNT(*) FILTER (WHERE a.data_chegada::date = CURRENT_DATE),
+			COUNT(*) FILTER (WHERE a.status = 'emitida' AND a.data_chegada::date = CURRENT_DATE),
+			COUNT(*) FILTER (WHERE a.status IN ('chamada', 'em_atendimento') AND a.data_chegada::date = CURRENT_DATE),
+			COUNT(*) FILTER (WHERE a.status = 'encerrada' AND a.data_chegada::date = CURRENT_DATE),
+			COUNT(*) FILTER (WHERE a.status = 'nao_compareceu' AND a.data_chegada::date = CURRENT_DATE),
+			COALESCE(AVG(EXTRACT(EPOCH FROM (a.data_chamada - a.data_chegada)) / 60.0)
+				FILTER (WHERE a.data_chamada IS NOT NULL AND a.data_chegada::date = CURRENT_DATE), 0),
+			COALESCE(AVG(EXTRACT(EPOCH FROM (a.data_fim - COALESCE(a.data_inicio, a.data_chamada))) / 60.0)
+				FILTER (WHERE a.status = 'encerrada' AND a.data_fim IS NOT NULL AND COALESCE(a.data_inicio, a.data_chamada) IS NOT NULL AND a.data_chegada::date = CURRENT_DATE), 0),
+			COUNT(*) FILTER (WHERE a.data_chamada IS NOT NULL AND a.data_chegada::date = CURRENT_DATE),
+			COUNT(*) FILTER (WHERE a.data_chamada IS NOT NULL AND a.data_chegada::date = CURRENT_DATE
+				AND (EXTRACT(EPOCH FROM (a.data_chamada - a.data_chegada)) / 60.0) <= sv.sla_espera_min),
+			COUNT(*) FILTER (WHERE a.status = 'emitida'
+				AND (EXTRACT(EPOCH FROM (NOW() - a.data_chegada)) / 60.0) > sv.sla_espera_min)
+		 FROM atendimentos a
+		 JOIN servicos sv ON sv.id = a.servico_id
+		 WHERE ($1 = 0 OR a.unidade_id = $1)`,
 		unidadeID,
 	).Scan(
 		&stats.TotalHoje, &stats.Aguardando, &stats.EmAtendimento,
 		&stats.Encerradas, &stats.NaoCompareceu, &stats.TempoMedioEsperaMin,
+		&stats.TempoMedioAtendimentoMin, &chamadosHoje, &dentroSLA, &stats.SenhasAlertaSLA,
 	)
 	if err != nil {
 		return nil, err
+	}
+
+	if chamadosHoje > 0 {
+		stats.SLAPercent = float64(dentroSLA) * 100.0 / float64(chamadosHoje)
+	}
+	finalizados := stats.Encerradas + stats.NaoCompareceu
+	if finalizados > 0 {
+		stats.TaxaAbandonoPct = float64(stats.NaoCompareceu) * 100.0 / float64(finalizados)
 	}
 
 	rows, err := s.pool.Query(ctx,
@@ -361,5 +382,26 @@ func (s *QueueService) GetDashboardStats(ctx context.Context, unidadeID int) (*d
 		}
 		stats.PorServico = append(stats.PorServico, sc)
 	}
+
+	hourRows, err := s.pool.Query(ctx,
+		`SELECT EXTRACT(HOUR FROM a.data_chegada)::int AS hora,
+		        COUNT(*) AS emitidas,
+		        COUNT(*) FILTER (WHERE a.status = 'encerrada') AS encerradas
+		 FROM atendimentos a
+		 WHERE ($1 = 0 OR a.unidade_id = $1) AND a.data_chegada::date = CURRENT_DATE
+		 GROUP BY hora
+		 ORDER BY hora ASC`,
+		unidadeID,
+	)
+	if err == nil {
+		defer hourRows.Close()
+		for hourRows.Next() {
+			var hs domain.HourlyStat
+			if err := hourRows.Scan(&hs.Hora, &hs.Emitidas, &hs.Encerradas); err == nil {
+				stats.PorHora = append(stats.PorHora, hs)
+			}
+		}
+	}
+
 	return stats, nil
 }

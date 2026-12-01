@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
-	"encoding/csv"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -259,111 +258,7 @@ func (h *APIHandler) CreateCliente(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]any{"id": id, "nome": body.Nome, "documento": body.Documento})
 }
 
-// --- Relatórios & Exportação CSV ---
-
-func (h *APIHandler) RelatorioAtendimentos(w http.ResponseWriter, r *http.Request) {
-	dataIni := r.URL.Query().Get("data_inicio")
-	dataFim := r.URL.Query().Get("data_fim")
-	status := r.URL.Query().Get("status")
-	if dataIni == "" {
-		dataIni = time.Now().Format("2006-01-02")
-	}
-	if dataFim == "" {
-		dataFim = dataIni
-	}
-
-	rows, err := h.pool.Query(r.Context(),
-		`SELECT a.id, a.senha, sv.nome, p.nome, u.nome, COALESCE(us.username, '-'),
-		        a.status, a.data_chegada, a.data_chamada, a.data_fim
-		 FROM atendimentos a
-		 JOIN servicos sv ON sv.id = a.servico_id
-		 JOIN prioridades p ON p.id = a.prioridade_id
-		 JOIN unidades u ON u.id = a.unidade_id
-		 LEFT JOIN users us ON us.id = a.atendente_id
-		 WHERE a.data_chegada::date BETWEEN $1::date AND $2::date
-		   AND ($3 = '' OR a.status = $3)
-		 ORDER BY a.data_chegada DESC
-		 LIMIT 500`,
-		dataIni, dataFim, status,
-	)
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-		return
-	}
-	defer rows.Close()
-
-	type relRow struct {
-		ID          int64      `json:"id"`
-		Senha       string     `json:"senha"`
-		Servico     string     `json:"servico"`
-		Prioridade  string     `json:"prioridade"`
-		Unidade     string     `json:"unidade"`
-		Atendente   string     `json:"atendente"`
-		Status      string     `json:"status"`
-		DataChegada time.Time  `json:"data_chegada"`
-		DataChamada *time.Time `json:"data_chamada"`
-		DataFim     *time.Time `json:"data_fim"`
-	}
-	items := []relRow{}
-	for rows.Next() {
-		var row relRow
-		_ = rows.Scan(&row.ID, &row.Senha, &row.Servico, &row.Prioridade, &row.Unidade, &row.Atendente, &row.Status, &row.DataChegada, &row.DataChamada, &row.DataFim)
-		items = append(items, row)
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items})
-}
-
-func (h *APIHandler) ExportarRelatorioCSV(w http.ResponseWriter, r *http.Request) {
-	dataIni := r.URL.Query().Get("data_inicio")
-	dataFim := r.URL.Query().Get("data_fim")
-	if dataIni == "" {
-		dataIni = time.Now().Format("2006-01-02")
-	}
-	if dataFim == "" {
-		dataFim = dataIni
-	}
-
-	rows, err := h.pool.Query(r.Context(),
-		`SELECT a.senha, sv.nome, p.nome, u.nome, COALESCE(us.username, '-'), a.status, a.data_chegada
-		 FROM atendimentos a
-		 JOIN servicos sv ON sv.id = a.servico_id
-		 JOIN prioridades p ON p.id = a.prioridade_id
-		 JOIN unidades u ON u.id = a.unidade_id
-		 LEFT JOIN users us ON us.id = a.atendente_id
-		 WHERE a.data_chegada::date BETWEEN $1::date AND $2::date
-		 ORDER BY a.data_chegada DESC`,
-		dataIni, dataFim,
-	)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	defer rows.Close()
-
-	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="relatorio_%s_%s.csv"`, dataIni, dataFim))
-	_, _ = w.Write([]byte("\xEF\xBB\xBF")) // UTF-8 BOM para Excel
-
-	cw := csv.NewWriter(w)
-	cw.Comma = ';'
-	_ = cw.Write([]string{"Senha", "Servico", "Prioridade", "Unidade", "Atendente", "Status", "DataChegada"})
-
-	for rows.Next() {
-		var senha, servico, prioridade, unidade, atendente, status string
-		var chegada time.Time
-		_ = rows.Scan(&senha, &servico, &prioridade, &unidade, &atendente, &status, &chegada)
-		_ = cw.Write([]string{
-			SanitizeCSVCell(senha),
-			SanitizeCSVCell(servico),
-			SanitizeCSVCell(prioridade),
-			SanitizeCSVCell(unidade),
-			SanitizeCSVCell(atendente),
-			SanitizeCSVCell(status),
-			chegada.Format("2006-01-02 15:04:05"),
-		})
-	}
-	cw.Flush()
-}
+// --- Relatórios & Exportação CSV movidos para analytics_handler.go ---
 
 // --- Agendamentos & CSAT ---
 

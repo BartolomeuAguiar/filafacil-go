@@ -76,12 +76,14 @@ type TipoLocal struct {
 }
 
 type Servico struct {
-	ID        int    `json:"id"`
-	SetorID   *int   `json:"setor_id"`
-	Nome      string `json:"nome"`
-	Sigla     string `json:"sigla"`
-	Descricao string `json:"descricao"`
-	Ativo     bool   `json:"ativo"`
+	ID                int    `json:"id"`
+	SetorID           *int   `json:"setor_id"`
+	Nome              string `json:"nome"`
+	Sigla             string `json:"sigla"`
+	Descricao         string `json:"descricao"`
+	SLAEsperaMin      int    `json:"sla_espera_min"`
+	SLAAtendimentoMin int    `json:"sla_atendimento_min"`
+	Ativo             bool   `json:"ativo"`
 }
 
 type Prioridade struct {
@@ -94,30 +96,32 @@ type Prioridade struct {
 }
 
 type Atendimento struct {
-	ID                int64        `json:"id"`
-	UnidadeID         int          `json:"unidade_id"`
-	UnidadeNome       string       `json:"unidade_nome,omitempty"`
-	SetorID           *int         `json:"setor_id,omitempty"`
-	ServicoID         int          `json:"servico_id"`
-	ServicoNome       string       `json:"servico_nome,omitempty"`
-	PrioridadeID      int          `json:"prioridade_id"`
-	PrioridadeNome    string       `json:"prioridade_nome,omitempty"`
-	PrioridadePeso    int          `json:"prioridade_peso,omitempty"`
-	PrioridadeCor     string       `json:"prioridade_cor,omitempty"`
-	ClienteID         *int         `json:"cliente_id,omitempty"`
-	ClienteNome       string       `json:"cliente_nome,omitempty"`
-	AtendenteID       *int         `json:"atendente_id,omitempty"`
-	AtendenteNome     string       `json:"atendente_nome,omitempty"`
-	TipoLocalID       *int         `json:"tipo_local_id,omitempty"`
-	TipoLocalNome     string       `json:"tipo_local_nome,omitempty"`
-	NumeroLocal       string       `json:"numero_local"`
-	Sigla             string       `json:"sigla"`
-	Numero            int          `json:"numero"`
-	Senha             string       `json:"senha"`
-	CodigoVerificador string       `json:"codigo_verificador"`
-	Status            TicketStatus `json:"status"`
-	DataChegada       time.Time    `json:"data_chegada"`
-	DataChamada       *time.Time   `json:"data_chamada,omitempty"`
+	ID                 int64        `json:"id"`
+	UnidadeID          int          `json:"unidade_id"`
+	UnidadeNome        string       `json:"unidade_nome,omitempty"`
+	SetorID            *int         `json:"setor_id,omitempty"`
+	ServicoID          int          `json:"servico_id"`
+	ServicoNome        string       `json:"servico_nome,omitempty"`
+	SLAEsperaMin       int          `json:"sla_espera_min,omitempty"`
+	SLAAtendimentoMin  int          `json:"sla_atendimento_min,omitempty"`
+	PrioridadeID       int          `json:"prioridade_id"`
+	PrioridadeNome     string       `json:"prioridade_nome,omitempty"`
+	PrioridadePeso     int          `json:"prioridade_peso,omitempty"`
+	PrioridadeCor      string       `json:"prioridade_cor,omitempty"`
+	ClienteID          *int         `json:"cliente_id,omitempty"`
+	ClienteNome        string       `json:"cliente_nome,omitempty"`
+	AtendenteID        *int         `json:"atendente_id,omitempty"`
+	AtendenteNome      string       `json:"atendente_nome,omitempty"`
+	TipoLocalID        *int         `json:"tipo_local_id,omitempty"`
+	TipoLocalNome      string       `json:"tipo_local_nome,omitempty"`
+	NumeroLocal        string       `json:"numero_local"`
+	Sigla              string       `json:"sigla"`
+	Numero             int          `json:"numero"`
+	Senha              string       `json:"senha"`
+	CodigoVerificador  string       `json:"codigo_verificador"`
+	Status             TicketStatus `json:"status"`
+	DataChegada        time.Time    `json:"data_chegada"`
+	DataChamada        *time.Time   `json:"data_chamada,omitempty"`
 	DataInicio         *time.Time   `json:"data_inicio,omitempty"`
 	DataFim            *time.Time   `json:"data_fim,omitempty"`
 	Observacao         string       `json:"observacao"`
@@ -126,17 +130,18 @@ type Atendimento struct {
 }
 
 type GuicheAtivo struct {
-	SessaoID      int64     `json:"sessao_id"`
-	UnidadeID     int       `json:"unidade_id"`
-	UnidadeNome   string    `json:"unidade_nome"`
-	UserID        int       `json:"user_id"`
-	AtendenteNome string    `json:"atendente_nome"`
-	TipoLocalNome string    `json:"tipo_local_nome"`
-	NumeroLocal   string    `json:"numero_local"`
-	Status        string    `json:"status"` // "livre", "chamada", "em_atendimento"
-	SenhaAtual    string    `json:"senha_atual,omitempty"`
-	ServicoAtual  string    `json:"servico_atual,omitempty"`
-	StartedAt     time.Time `json:"started_at"`
+	SessaoID        int64     `json:"sessao_id"`
+	UnidadeID       int       `json:"unidade_id"`
+	UnidadeNome     string    `json:"unidade_nome"`
+	UserID          int       `json:"user_id"`
+	AtendenteNome   string    `json:"atendente_nome"`
+	TipoLocalNome   string    `json:"tipo_local_nome"`
+	NumeroLocal     string    `json:"numero_local"`
+	Status          string    `json:"status"` // "livre", "chamada", "em_atendimento"
+	SenhaAtual      string    `json:"senha_atual,omitempty"`
+	ServicoAtual    string    `json:"servico_atual,omitempty"`
+	MinutosNoStatus int       `json:"minutos_no_status"`
+	StartedAt       time.Time `json:"started_at"`
 }
 
 type PainelEvent struct {
@@ -153,13 +158,24 @@ type ServiceStat struct {
 	Total       int    `json:"total"`
 }
 
+type HourlyStat struct {
+	Hora       int `json:"hora"`
+	Emitidas   int `json:"emitidas"`
+	Encerradas int `json:"encerradas"`
+}
+
 type DashboardStats struct {
-	TotalHoje       int           `json:"total_hoje"`
-	Aguardando      int           `json:"aguardando"`
-	EmAtendimento   int           `json:"em_atendimento"`
-	Encerradas      int           `json:"encerradas"`
-	NaoCompareceu   int           `json:"nao_compareceu"`
-	TempoMedioEsperaMin float64   `json:"tempo_medio_espera_min"`
-	PorServico      []ServiceStat `json:"por_servico"`
+	TotalHoje                int           `json:"total_hoje"`
+	Aguardando               int           `json:"aguardando"`
+	EmAtendimento            int           `json:"em_atendimento"`
+	Encerradas               int           `json:"encerradas"`
+	NaoCompareceu            int           `json:"nao_compareceu"`
+	TempoMedioEsperaMin      float64       `json:"tempo_medio_espera_min"`
+	TempoMedioAtendimentoMin float64       `json:"tempo_medio_atendimento_min"`
+	TaxaAbandonoPct          float64       `json:"taxa_abandono_pct"`
+	SLAPercent               float64       `json:"sla_percent"`
+	SenhasAlertaSLA          int           `json:"senhas_alerta_sla"`
+	PorServico               []ServiceStat `json:"por_servico"`
+	PorHora                  []HourlyStat  `json:"por_hora"`
 }
 
