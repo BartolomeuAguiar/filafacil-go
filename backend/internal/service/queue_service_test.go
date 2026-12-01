@@ -1,6 +1,7 @@
 package service
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -99,3 +100,45 @@ func TestTicketStatusActiveAndFinal(t *testing.T) {
 	}
 }
 
+func TestValidateStatusTransition(t *testing.T) {
+	allowed := []struct {
+		from, to domain.TicketStatus
+	}{
+		{domain.StatusChamada, domain.StatusChamada},
+		{domain.StatusChamada, domain.StatusEmAtendimento},
+		{domain.StatusChamada, domain.StatusEncerrada},
+		{domain.StatusChamada, domain.StatusNaoCompareceu},
+		{domain.StatusChamada, domain.StatusCancelada},
+		{domain.StatusEmAtendimento, domain.StatusEncerrada},
+		{domain.StatusEmAtendimento, domain.StatusCancelada},
+		{domain.StatusEmitida, domain.StatusCancelada},
+	}
+	for _, tc := range allowed {
+		if err := ValidateStatusTransition(tc.from, tc.to); err != nil {
+			t.Fatalf("esperado permitir transição %s -> %s, mas retornou erro: %v", tc.from, tc.to, err)
+		}
+	}
+
+	blocked := []struct {
+		from, to domain.TicketStatus
+	}{
+		{domain.StatusEmAtendimento, domain.StatusNaoCompareceu},
+		{domain.StatusEmAtendimento, domain.StatusChamada},
+		{domain.StatusEmAtendimento, domain.StatusEmAtendimento},
+		{domain.StatusEncerrada, domain.StatusChamada},
+		{domain.StatusEncerrada, domain.StatusEmAtendimento},
+		{domain.StatusEncerrada, domain.StatusNaoCompareceu},
+		{domain.StatusNaoCompareceu, domain.StatusEncerrada},
+		{domain.StatusCancelada, domain.StatusChamada},
+		{domain.StatusEmitida, domain.StatusEncerrada},
+	}
+	for _, tc := range blocked {
+		err := ValidateStatusTransition(tc.from, tc.to)
+		if err == nil {
+			t.Fatalf("esperado bloquear transição %s -> %s, mas foi permitida", tc.from, tc.to)
+		}
+		if !errors.Is(err, ErrInvalidStatusTransition) {
+			t.Fatalf("esperado ErrInvalidStatusTransition para %s -> %s, obtido: %v", tc.from, tc.to, err)
+		}
+	}
+}

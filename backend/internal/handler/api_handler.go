@@ -296,7 +296,11 @@ func (h *APIHandler) UpdateTicketStatus(w http.ResponseWriter, r *http.Request) 
 	}
 	ticket, err := h.queue.UpdateStatus(r.Context(), id, body.Status, u.ID)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		status := http.StatusBadRequest
+		if errors.Is(err, service.ErrInvalidStatusTransition) {
+			status = http.StatusConflict
+		}
+		writeJSON(w, status, map[string]string{"error": err.Error()})
 		return
 	}
 	if body.Status == domain.StatusChamada {

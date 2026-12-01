@@ -13,6 +13,7 @@ import (
 var (
 	ErrActiveTicketExists         = errors.New("você já possui uma senha ativa; finalize ou marque não comparecimento antes de chamar outra")
 	ErrEndSessionWithActiveTicket = errors.New("finalize ou marque não comparecimento da senha atual antes de sair do local")
+	ErrInvalidStatusTransition    = errors.New("transição de status não permitida")
 )
 
 func IsActiveStatus(status domain.TicketStatus) bool {
@@ -21,6 +22,34 @@ func IsActiveStatus(status domain.TicketStatus) bool {
 
 func IsFinalStatus(status domain.TicketStatus) bool {
 	return status == domain.StatusEncerrada || status == domain.StatusNaoCompareceu || status == domain.StatusCancelada
+}
+
+func ValidateStatusTransition(from, to domain.TicketStatus) error {
+	switch from {
+	case domain.StatusChamada:
+		switch to {
+		case domain.StatusChamada, domain.StatusEmAtendimento, domain.StatusEncerrada, domain.StatusNaoCompareceu, domain.StatusCancelada:
+			return nil
+		}
+	case domain.StatusEmAtendimento:
+		switch to {
+		case domain.StatusEncerrada, domain.StatusCancelada:
+			return nil
+		case domain.StatusNaoCompareceu:
+			return fmt.Errorf("%w: não é possível marcar não comparecimento após iniciar o atendimento", ErrInvalidStatusTransition)
+		case domain.StatusChamada:
+			return fmt.Errorf("%w: não é possível rechamar uma senha que já está em atendimento", ErrInvalidStatusTransition)
+		case domain.StatusEmAtendimento:
+			return fmt.Errorf("%w: o atendimento já foi iniciado", ErrInvalidStatusTransition)
+		}
+	case domain.StatusEmitida:
+		if to == domain.StatusCancelada {
+			return nil
+		}
+	case domain.StatusEncerrada, domain.StatusNaoCompareceu, domain.StatusCancelada:
+		return fmt.Errorf("%w: atendimento já está finalizado (status atual: %s)", ErrInvalidStatusTransition, from)
+	}
+	return fmt.Errorf("%w: transição de %s para %s", ErrInvalidStatusTransition, from, to)
 }
 
 func (s *QueueService) GetActiveTicketByOperator(ctx context.Context, atendenteID int) (*domain.Atendimento, error) {
@@ -105,6 +134,17 @@ func (s *QueueService) TransferTicket(ctx context.Context, id int64, novoServico
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
+
+	var currentStatus domain.TicketStatus
+	if err := tx.QueryRow(ctx, `SELECT status FROM atendimentos WHERE id = $1 FOR UPDATE`, id).Scan(&currentStatus); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, errors.New("atendimento não encontrado")
+		}
+		return nil, err
+	}
+	if !IsActiveStatus(currentStatus) {
+		return nil, fmt.Errorf("%w: apenas senhas chamadas ou em atendimento podem ser transferidas", ErrInvalidStatusTransition)
+	}
 
 	var exists bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM servicos WHERE id = $1 AND ativo = true)`, novoServicoID).Scan(&exists); err != nil || !exists {

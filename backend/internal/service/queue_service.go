@@ -207,31 +207,53 @@ func (s *QueueService) CallNext(ctx context.Context, unidadeID, atendenteID int,
 }
 
 func (s *QueueService) UpdateStatus(ctx context.Context, id int64, status domain.TicketStatus, atendenteID int) (*domain.Atendimento, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+
+	var currentStatus domain.TicketStatus
+	if err := tx.QueryRow(ctx, `SELECT status FROM atendimentos WHERE id = $1 FOR UPDATE`, id).Scan(&currentStatus); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, errors.New("atendimento não encontrado")
+		}
+		return nil, err
+	}
+
+	if err := ValidateStatusTransition(currentStatus, status); err != nil {
+		return nil, err
+	}
+
 	now := time.Now()
 	var query string
 	switch status {
 	case domain.StatusChamada:
 		query = `UPDATE atendimentos SET status = $1, data_chamada = $2 WHERE id = $3`
 	case domain.StatusEmAtendimento:
-		query = `UPDATE atendimentos SET status = $1, data_inicio = $2 WHERE id = $3`
-	case domain.StatusEncerrada, domain.StatusNaoCompareceu, domain.StatusCancelada:
+		query = `UPDATE atendimentos SET status = $1, data_inicio = COALESCE(data_inicio, $2) WHERE id = $3`
+	case domain.StatusEncerrada:
+		query = `UPDATE atendimentos SET status = $1, data_inicio = COALESCE(data_inicio, $2), data_fim = $2 WHERE id = $3`
+	case domain.StatusNaoCompareceu, domain.StatusCancelada:
 		query = `UPDATE atendimentos SET status = $1, data_fim = $2 WHERE id = $3`
 	default:
 		return nil, errors.New("status inválido")
 	}
 
-	ct, err := s.pool.Exec(ctx, query, status, now, id)
-	if err != nil {
+	if _, err := tx.Exec(ctx, query, status, now, id); err != nil {
 		return nil, err
 	}
-	if ct.RowsAffected() == 0 {
-		return nil, errors.New("atendimento não encontrado")
-	}
 
-	_, _ = s.pool.Exec(ctx,
+	if _, err := tx.Exec(ctx,
 		`INSERT INTO historico_atendimentos (atendimento_id, usuario_id, acao) VALUES ($1, $2, $3)`,
 		id, atendenteID, strings.ToUpper(string(status)),
-	)
+	); err != nil {
+		return nil, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
 
 	return s.GetByID(ctx, id)
 }

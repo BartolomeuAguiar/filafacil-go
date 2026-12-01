@@ -64,7 +64,11 @@ func (h *APIHandler) TransferTicket(w http.ResponseWriter, r *http.Request) {
 	}
 	ticket, err := h.queue.TransferTicket(r.Context(), id, body.ServicoID, body.PrioridadeID, u.ID)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		status := http.StatusBadRequest
+		if errors.Is(err, service.ErrInvalidStatusTransition) {
+			status = http.StatusConflict
+		}
+		writeJSON(w, status, map[string]string{"error": err.Error()})
 		return
 	}
 	writeJSON(w, http.StatusOK, ticket)

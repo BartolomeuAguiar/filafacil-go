@@ -14,9 +14,32 @@ export function AtendimentoPage({ user }: { user: User }) {
   const [transferServicoId, setTransferServicoId] = useState<number>(0);
   const [showTransfer, setShowTransfer] = useState(false);
   const [msg, setMsg] = useState('');
+  const [msgType, setMsgType] = useState<'success' | 'warning'>('warning');
   const [loading, setLoading] = useState(false);
   const [inicializado, setInicializado] = useState(false);
   const requestSeqRef = useRef(0);
+
+  function showNotice(text: string, type: 'success' | 'warning' = 'warning') {
+    setMsg(text);
+    setMsgType(type);
+  }
+
+  function formatStatusLabel(status: string): string {
+    switch (status) {
+      case 'chamada':
+        return 'Chamada';
+      case 'em_atendimento':
+        return 'Em atendimento';
+      case 'encerrada':
+        return 'Encerrada';
+      case 'nao_compareceu':
+        return 'Não compareceu';
+      case 'cancelada':
+        return 'Cancelada';
+      default:
+        return status.replace('_', ' ');
+    }
+  }
 
   async function carregarDados() {
     const seq = ++requestSeqRef.current;
@@ -63,7 +86,7 @@ export function AtendimentoPage({ user }: { user: User }) {
       const res = await api.sessao.start(user.unidade_id || 1, tipoLocalId, numeroLocal);
       setSessao(res.session);
     } catch (err) {
-      setMsg(err instanceof Error ? err.message : 'Erro ao iniciar sessão');
+      showNotice(err instanceof Error ? err.message : 'Erro ao iniciar sessão', 'warning');
     } finally {
       setLoading(false);
     }
@@ -77,7 +100,7 @@ export function AtendimentoPage({ user }: { user: User }) {
       await api.sessao.end();
       setSessao(null);
     } catch (err) {
-      setMsg(err instanceof Error ? err.message : 'Erro ao encerrar sessão');
+      showNotice(err instanceof Error ? err.message : 'Erro ao encerrar sessão', 'warning');
     } finally {
       setLoading(false);
     }
@@ -91,13 +114,14 @@ export function AtendimentoPage({ user }: { user: User }) {
     try {
       const res = await api.chamarProximo({ unidade_id: user.unidade_id || 1 });
       if (res.empty) {
-        setMsg(res.message || 'Fila vazia.');
+        showNotice(res.message || 'Fila vazia.', 'warning');
       } else {
         setAtual(res);
+        showNotice(`Senha ${res.senha} chamada no painel.`, 'success');
         await carregarDados();
       }
     } catch (err) {
-      setMsg(err instanceof Error ? err.message : 'Erro ao chamar senha');
+      showNotice(err instanceof Error ? err.message : 'Erro ao chamar senha', 'warning');
     } finally {
       setLoading(false);
     }
@@ -111,9 +135,10 @@ export function AtendimentoPage({ user }: { user: User }) {
     try {
       const res = await api.chamarEspecifico(id, {});
       setAtual(res);
+      showNotice(`Senha ${res.senha} chamada no painel.`, 'success');
       await carregarDados();
     } catch (err) {
-      setMsg(err instanceof Error ? err.message : 'Erro ao chamar senha específica');
+      showNotice(err instanceof Error ? err.message : 'Erro ao chamar senha específica', 'warning');
     } finally {
       setLoading(false);
     }
@@ -121,6 +146,7 @@ export function AtendimentoPage({ user }: { user: User }) {
 
   async function mudarStatus(status: string) {
     if (!atual) return;
+    const senhaAtual = atual.senha;
     setLoading(true);
     setMsg('');
     requestSeqRef.current++;
@@ -129,12 +155,22 @@ export function AtendimentoPage({ user }: { user: User }) {
       if (status === 'encerrada' || status === 'nao_compareceu' || status === 'cancelada') {
         setAtual(null);
         setShowTransfer(false);
+        if (status === 'encerrada') {
+          showNotice(`Atendimento da senha ${senhaAtual} encerrado com sucesso.`, 'success');
+        } else if (status === 'nao_compareceu') {
+          showNotice(`Senha ${senhaAtual} marcada como não compareceu.`, 'warning');
+        }
       } else {
         setAtual(updated);
+        if (status === 'em_atendimento') {
+          showNotice(`Atendimento da senha ${senhaAtual} iniciado.`, 'success');
+        } else if (status === 'chamada') {
+          showNotice(`Senha ${senhaAtual} rechamada no painel.`, 'success');
+        }
       }
       await carregarDados();
     } catch (err) {
-      setMsg(err instanceof Error ? err.message : 'Erro ao atualizar status');
+      showNotice(err instanceof Error ? err.message : 'Erro ao atualizar status', 'warning');
     } finally {
       setLoading(false);
     }
@@ -142,6 +178,7 @@ export function AtendimentoPage({ user }: { user: User }) {
 
   async function transferir() {
     if (!atual || !transferServicoId) return;
+    const senhaAtual = atual.senha;
     setLoading(true);
     setMsg('');
     requestSeqRef.current++;
@@ -149,9 +186,10 @@ export function AtendimentoPage({ user }: { user: User }) {
       await api.transferir(atual.id, transferServicoId);
       setAtual(null);
       setShowTransfer(false);
+      showNotice(`Senha ${senhaAtual} transferida com sucesso.`, 'success');
       await carregarDados();
     } catch (err) {
-      setMsg(err instanceof Error ? err.message : 'Erro ao transferir senha');
+      showNotice(err instanceof Error ? err.message : 'Erro ao transferir senha', 'warning');
     } finally {
       setLoading(false);
     }
@@ -164,9 +202,10 @@ export function AtendimentoPage({ user }: { user: User }) {
     try {
       await api.desfazer(id);
       if (atual?.id === id) setAtual(null);
+      showNotice('Senha devolvida para a fila de espera.', 'success');
       await carregarDados();
     } catch (err) {
-      setMsg(err instanceof Error ? err.message : 'Erro ao desfazer');
+      showNotice(err instanceof Error ? err.message : 'Erro ao desfazer', 'warning');
     } finally {
       setLoading(false);
     }
@@ -231,15 +270,29 @@ export function AtendimentoPage({ user }: { user: User }) {
       </div>
 
       {msg && (
-        <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">{msg}</div>
+        <div
+          className={`rounded-lg border px-4 py-3 text-sm ${
+            msgType === 'success'
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+              : 'border-amber-200 bg-amber-50 text-amber-800'
+          }`}
+        >
+          {msg}
+        </div>
       )}
 
       {atual && (
         <div className="rounded-2xl border border-blue-200 bg-white p-6 shadow-sm space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
-              <span className="inline-block rounded-full bg-blue-100 px-3 py-1 text-xs font-semibold text-blue-700 uppercase">
-                {atual.status.replace('_', ' ')}
+              <span
+                className={`inline-block rounded-full px-3 py-1 text-xs font-semibold uppercase ${
+                  atual.status === 'em_atendimento'
+                    ? 'bg-indigo-100 text-indigo-700'
+                    : 'bg-amber-100 text-amber-800'
+                }`}
+              >
+                {atual.status === 'em_atendimento' ? 'Em Atendimento' : 'Chamada — Aguardando cidadão'}
               </span>
               <h3 className="mt-2 text-4xl font-black text-slate-900">{atual.senha}</h3>
               {atual.cliente_nome && (
@@ -250,23 +303,47 @@ export function AtendimentoPage({ user }: { user: User }) {
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
-              <button onClick={() => mudarStatus('chamada')} disabled={loading} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium hover:bg-slate-50">
-                <RefreshCw className="h-4 w-4" /> Rechamar
-              </button>
               {atual.status === 'chamada' && (
-                <button onClick={() => mudarStatus('em_atendimento')} disabled={loading} className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-2 text-sm font-semibold text-white hover:bg-indigo-700">
-                  <Play className="h-4 w-4" /> Iniciar
-                </button>
+                <>
+                  <button
+                    onClick={() => mudarStatus('chamada')}
+                    disabled={loading}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium hover:bg-slate-50 disabled:opacity-50"
+                  >
+                    <RefreshCw className="h-4 w-4" /> Rechamar
+                  </button>
+                  <button
+                    onClick={() => mudarStatus('em_atendimento')}
+                    disabled={loading}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+                  >
+                    <Play className="h-4 w-4" /> Iniciar
+                  </button>
+                </>
               )}
-              <button onClick={() => setShowTransfer((v) => !v)} disabled={loading} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium hover:bg-slate-50">
+              <button
+                onClick={() => setShowTransfer((v) => !v)}
+                disabled={loading}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium hover:bg-slate-50 disabled:opacity-50"
+              >
                 <ArrowRightLeft className="h-4 w-4" /> Transferir
               </button>
-              <button onClick={() => mudarStatus('encerrada')} disabled={loading} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700">
+              <button
+                onClick={() => mudarStatus('encerrada')}
+                disabled={loading}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+              >
                 <CheckCircle className="h-4 w-4" /> Encerrar
               </button>
-              <button onClick={() => mudarStatus('nao_compareceu')} disabled={loading} className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-2 text-sm font-semibold text-white hover:bg-rose-700">
-                <XCircle className="h-4 w-4" /> Não Compareceu
-              </button>
+              {atual.status === 'chamada' && (
+                <button
+                  onClick={() => mudarStatus('nao_compareceu')}
+                  disabled={loading}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-2 text-sm font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
+                >
+                  <XCircle className="h-4 w-4" /> Não Compareceu
+                </button>
+              )}
             </div>
           </div>
 
@@ -329,7 +406,7 @@ export function AtendimentoPage({ user }: { user: User }) {
                 <div key={item.id} className="flex items-center justify-between py-3">
                   <div>
                     <span className="font-mono font-bold text-slate-900">{item.senha}</span>
-                    <span className="ml-2 text-xs text-slate-500">{item.servico_nome} • {item.status}</span>
+                    <span className="ml-2 text-xs text-slate-500">{item.servico_nome} • {formatStatusLabel(item.status)}</span>
                   </div>
                   <button
                     onClick={() => desfazer(item.id)}
