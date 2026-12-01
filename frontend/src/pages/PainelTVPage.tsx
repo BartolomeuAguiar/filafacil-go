@@ -16,7 +16,7 @@ export function PainelTVPage() {
   const unidadeId = Number(searchParams.get('unidade_id') || 0);
   const setorId = Number(searchParams.get('setor_id') || 0);
 
-  const [started, setStarted] = useState(false);
+  const [audioBlocked, setAudioBlocked] = useState(false);
   const [current, setCurrent] = useState<Atendimento | null>(null);
   const [history, setHistory] = useState<Atendimento[]>([]);
   const [config, setConfig] = useState<PainelConfig>(DEFAULT_PAINEL_CONFIG);
@@ -29,22 +29,25 @@ export function PainelTVPage() {
   configRef.current = config;
   const ttsRef = useRef(ttsEnabled);
   ttsRef.current = ttsEnabled;
-  const startedRef = useRef(started);
-  startedRef.current = started;
 
   // Fila sequencial de áudio/TTS para chamadas simultâneas não se atropelarem
   const speechQueueRef = useRef<Atendimento[]>([]);
   const isSpeakingRef = useRef(false);
 
   async function processSpeechQueue() {
-    if (!startedRef.current || isSpeakingRef.current || speechQueueRef.current.length === 0) return;
+    if (isSpeakingRef.current || speechQueueRef.current.length === 0) return;
 
     const t = speechQueueRef.current.shift()!;
     isSpeakingRef.current = true;
     const cfg = configRef.current;
 
     try {
-      await playAlertSound(cfg.tipo_som);
+      const played = await playAlertSound(cfg.tipo_som);
+      if (!played) {
+        setAudioBlocked(true);
+      } else {
+        setAudioBlocked(false);
+      }
       if (ttsRef.current && cfg.tts_ativo) {
         const text = buildVocalizationText(t, cfg);
         await speakText(text, cfg.tts_rate, cfg.tts_repeticoes);
@@ -62,9 +65,8 @@ export function PainelTVPage() {
     processSpeechQueue();
   }
 
-  function iniciarPainel() {
-    setStarted(true);
-    startedRef.current = true;
+  function desbloquearAudio() {
+    setAudioBlocked(false);
     try {
       if ('speechSynthesis' in window) {
         const unlock = new SpeechSynthesisUtterance(' ');
@@ -74,8 +76,19 @@ export function PainelTVPage() {
     } catch {
       // ignora erro de unlock
     }
-    processSpeechQueue();
   }
+
+  // Se o navegador bloquear autoplay, qualquer clique/toque/tecla na página libera o áudio automaticamente
+  useEffect(() => {
+    if (!audioBlocked) return;
+    const handler = () => desbloquearAudio();
+    window.addEventListener('pointerdown', handler, { once: true });
+    window.addEventListener('keydown', handler, { once: true });
+    return () => {
+      window.removeEventListener('pointerdown', handler);
+      window.removeEventListener('keydown', handler);
+    };
+  }, [audioBlocked]);
 
   useEffect(() => {
     const id = setInterval(() => setNow(new Date()), 1000);
@@ -150,23 +163,15 @@ export function PainelTVPage() {
 
   return (
     <div className="min-h-screen bg-slate-950 text-white p-6 flex flex-col justify-between relative">
-      {/* Overlay inicial para destravar áudio e voz no navegador */}
-      {!started && (
-        <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-slate-950/95 p-6 text-center backdrop-blur-sm">
-          {config.logotipo ? (
-            <img src={config.logotipo} alt="Logo" className="mb-6 max-h-20 object-contain" />
-          ) : (
-            <Monitor className="mb-4 h-16 w-16 text-blue-500" />
-          )}
-          <h1 className="text-3xl sm:text-4xl font-black tracking-tight">{config.titulo}</h1>
-          <p className="mt-3 max-w-md text-sm sm:text-base text-slate-300">
-            Clique abaixo para iniciar o painel e habilitar os alertas sonoros e a síntese de voz (TTS) no navegador.
-          </p>
+      {/* Aviso discreto apenas se o navegador bloquear o autoplay do áudio */}
+      {audioBlocked && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-500/15 px-4 py-2.5 text-sm text-amber-200">
+          <span>O navegador bloqueou o som automático. Clique em qualquer lugar ou no botão ao lado para ativar o áudio e a voz.</span>
           <button
-            onClick={iniciarPainel}
-            className="mt-8 rounded-2xl bg-blue-600 px-10 py-4 text-lg font-bold uppercase tracking-wider text-white shadow-xl hover:bg-blue-500 transition"
+            onClick={desbloquearAudio}
+            className="rounded-lg bg-amber-400 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-300"
           >
-            Iniciar Painel
+            Ativar Som e Voz
           </button>
         </div>
       )}
@@ -207,7 +212,10 @@ export function PainelTVPage() {
           )}
 
           <button
-            onClick={() => setTtsEnabled((v) => !v)}
+            onClick={() => {
+              desbloquearAudio();
+              setTtsEnabled((v) => !v);
+            }}
             className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm hover:bg-slate-800"
           >
             {ttsEnabled ? <Volume2 className="h-4 w-4 text-emerald-400" /> : <VolumeX className="h-4 w-4 text-slate-400" />}

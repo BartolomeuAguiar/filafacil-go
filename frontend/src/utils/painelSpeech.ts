@@ -125,28 +125,35 @@ export function buildVocalizationText(ticket: Atendimento, cfg: PainelConfig): s
   return parts.join(', ');
 }
 
-export function playAlertSound(tipoSom: TipoSomAlerta): Promise<void> {
+/**
+ * Reproduz o som de alerta WAV configurado.
+ * Retorna `false` somente quando o navegador bloqueia a reprodução por política de autoplay (NotAllowedError).
+ */
+export function playAlertSound(tipoSom: TipoSomAlerta): Promise<boolean> {
   return new Promise((resolve) => {
     if (!tipoSom || tipoSom === 'nenhum') {
-      resolve();
+      resolve(true);
       return;
     }
     try {
       const audio = new Audio(`/audios/${tipoSom}.wav`);
       let finished = false;
-      const done = () => {
+      const done = (ok: boolean) => {
         if (!finished) {
           finished = true;
-          resolve();
+          resolve(ok);
         }
       };
-      audio.onended = done;
-      audio.onerror = done;
-      // Timeout de segurança caso o navegador bloqueie autoplay
-      setTimeout(done, 4000);
-      audio.play().catch(done);
+      audio.onended = () => done(true);
+      audio.onerror = () => done(true);
+      // Timeout de segurança
+      setTimeout(() => done(true), 4000);
+      audio.play().catch((err: unknown) => {
+        const blocked = err instanceof Error && err.name === 'NotAllowedError';
+        done(!blocked);
+      });
     } catch {
-      resolve();
+      resolve(true);
     }
   });
 }
