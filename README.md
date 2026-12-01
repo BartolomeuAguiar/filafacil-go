@@ -14,7 +14,7 @@ Reescrita moderna e API-first do **FilaFácil** (Sistema de Gestão de Filas e A
 docker compose up -d --build
 ```
 
-- **Frontend Web**: `http://localhost:3000`
+- **Frontend Web**: `http://localhost:8092`
 - **Backend API**: `http://localhost:8080/api/v1/health`
 - **Credenciais padrão (seed inicial)**: `admin` / `admin123`
 
