@@ -79,14 +79,11 @@ export interface Atendimento {
 }
 
 export interface PainelEvent {
-  type: 'chamada' | 'snapshot';
+  type: 'chamada' | 'snapshot' | 'config_updated' | 'fila_atualizada';
+  unidade_id?: number;
   current?: Atendimento;
   history?: Atendimento[];
-  config?: {
-    titulo?: string;
-    tts_ativo?: boolean;
-    modo_chamada?: 'senha_nome' | 'apenas_senha' | 'apenas_nome';
-  };
+  config?: Record<string, unknown>;
 }
 
 export interface PrintConfig {

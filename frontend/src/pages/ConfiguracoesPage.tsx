@@ -1,7 +1,9 @@
 import { useEffect, useState, type ChangeEvent } from 'react';
-import { Eye, Monitor, Printer, RefreshCw, Save, Server, Trash2, Upload } from 'lucide-react';
+import { Eye, Monitor, Play, Printer, RefreshCw, Save, Server, Trash2, Upload, Volume2 } from 'lucide-react';
 import { api, type Atendimento, type PrintConfig } from '../api/client';
 import { TicketReceipt } from '../components/TicketReceipt';
+import { PainelPreview } from '../components/PainelPreview';
+import { buildVocalizationText, normalizePainelConfig, playAlertSound, speakText } from '../utils/painelSpeech';
 
 type ConfigTab = 'impressao' | 'painel' | 'ad';
 
@@ -108,6 +110,9 @@ export function ConfiguracoesPage() {
     exibir_qr_code: impressao.exibir_qr_code !== false,
   };
 
+  const painelCfg = normalizePainelConfig(painel);
+  const [playingAudio, setPlayingAudio] = useState(false);
+
   async function handleLogoImpressaoUpload(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -116,6 +121,41 @@ export function ConfiguracoesPage() {
       updateField('impressao', 'logo_cabecalho', dataUrl);
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Erro ao carregar logo', 'error');
+    }
+  }
+
+  async function handleLogoPainelUpload(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await resizeImageToDataUrl(file, 360, 100);
+      updateField('painel', 'logotipo', dataUrl);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Erro ao carregar logotipo do painel', 'error');
+    }
+  }
+
+  async function ouvirPreviaSom() {
+    if (painelCfg.tipo_som === 'nenhum') return;
+    setPlayingAudio(true);
+    try {
+      await playAlertSound(painelCfg.tipo_som);
+    } finally {
+      setPlayingAudio(false);
+    }
+  }
+
+  async function testarVozPainel() {
+    setPlayingAudio(true);
+    try {
+      await playAlertSound(painelCfg.tipo_som);
+      const frase = buildVocalizationText(
+        { ...MOCK_TICKET, tipo_local_nome: 'Guichê', numero_local: '03', atendente_nome: 'Carlos', senha: 'PR004' },
+        painelCfg,
+      );
+      await speakText(frase, painelCfg.tts_rate, 1);
+    } finally {
+      setPlayingAudio(false);
     }
   }
 
@@ -445,37 +485,249 @@ export function ConfiguracoesPage() {
         </div>
       )}
 
-      {/* ABA: PAINEL TV & VOZ (será expandida com Live Preview e Áudios na Fase 2) */}
+      {/* ABA: PAINEL TV & VOZ COM LIVE PREVIEW */}
       {tab === 'painel' && (
-        <div className="no-print max-w-2xl rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
-          <h3 className="font-semibold text-slate-900">Painel TV & TTS</h3>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-600">Título do Painel</label>
-            <input value={String(painel.titulo || '')} onChange={(e) => updateField('painel', 'titulo', e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+        <div className="no-print grid gap-6 lg:grid-cols-12 items-start">
+          <div className="lg:col-span-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-5">
+            <div>
+              <h3 className="text-lg font-semibold text-slate-900">Personalização do Painel TV & Voz</h3>
+              <p className="text-xs text-slate-500">Alterações salvas atualizam painéis abertos em tempo real via WebSocket.</p>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">Título do Painel</label>
+              <input
+                value={painelCfg.titulo}
+                onChange={(e) => updateField('painel', 'titulo', e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                placeholder="Painel de Chamadas — FilaFácil"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">Logotipo do Painel (Opcional)</label>
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">
+                  <Upload className="h-3.5 w-3.5" /> Selecionar Logotipo
+                  <input type="file" accept="image/*" onChange={handleLogoPainelUpload} className="hidden" />
+                </label>
+                {painelCfg.logotipo && (
+                  <button
+                    type="button"
+                    onClick={() => updateField('painel', 'logotipo', '')}
+                    className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" /> Remover Logo
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-6">
+              <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={painelCfg.exibir_data}
+                  onChange={(e) => updateField('painel', 'exibir_data', e.target.checked)}
+                />
+                Exibir Data no Cabeçalho
+              </label>
+              <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={painelCfg.exibir_hora}
+                  onChange={(e) => updateField('painel', 'exibir_hora', e.target.checked)}
+                />
+                Exibir Relógio no Cabeçalho
+              </label>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">Modo de Exibição da Chamada</label>
+              <select
+                value={painelCfg.modo_chamada}
+                onChange={(e) => updateField('painel', 'modo_chamada', e.target.value)}
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+              >
+                <option value="senha_nome">Senha e Nome do Cidadão (+ Local)</option>
+                <option value="apenas_senha">Apenas Senha (+ Local)</option>
+                <option value="apenas_nome">Apenas Nome do Cidadão (+ Local)</option>
+              </select>
+            </div>
+
+            {/* Sinal Sonoro */}
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3">
+              <label className="block text-xs font-semibold text-slate-700">Sinal Sonoro / Alerta de Chamada</label>
+              <div className="flex gap-2">
+                <select
+                  value={painelCfg.tipo_som}
+                  onChange={(e) => updateField('painel', 'tipo_som', e.target.value)}
+                  className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                >
+                  <option value="nenhum">Sem Som</option>
+                  <option value="alerta1">Alerta 1 (Simples)</option>
+                  <option value="alerta2">Alerta 2 (Duplo)</option>
+                  <option value="alerta3">Alerta 3 (Triplo)</option>
+                  <option value="alerta4">Alerta 4 (Ascendente)</option>
+                  <option value="alerta5">Alerta 5 (Suave / Inclusivo)</option>
+                </select>
+                {painelCfg.tipo_som !== 'nenhum' && (
+                  <button
+                    type="button"
+                    onClick={ouvirPreviaSom}
+                    disabled={playingAudio}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-blue-300 bg-white px-3 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-50 disabled:opacity-50"
+                  >
+                    <Play className="h-3.5 w-3.5" /> Ouvir Prévia
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Vocalização & TTS */}
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3">
+              <label className="flex items-center gap-2 text-sm font-semibold text-slate-800 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={painelCfg.tts_ativo}
+                  onChange={(e) => updateField('painel', 'tts_ativo', e.target.checked)}
+                />
+                Síntese de Voz (TTS) ativa
+              </label>
+
+              <div className="grid gap-2 sm:grid-cols-2 text-xs">
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={painelCfg.vocalizar_senha}
+                    onChange={(e) => updateField('painel', 'vocalizar_senha', e.target.checked)}
+                  />
+                  Vocalizar Código da Senha
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={painelCfg.vocalizar_cliente}
+                    onChange={(e) => updateField('painel', 'vocalizar_cliente', e.target.checked)}
+                  />
+                  Vocalizar Nome do Cidadão
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={painelCfg.vocalizar_local}
+                    onChange={(e) => updateField('painel', 'vocalizar_local', e.target.checked)}
+                  />
+                  Vocalizar Guichê / Local
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={painelCfg.vocalizar_atendente}
+                    onChange={(e) => updateField('painel', 'vocalizar_atendente', e.target.checked)}
+                  />
+                  Vocalizar Nome do Atendente
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={painelCfg.vocalizar_servico}
+                    onChange={(e) => updateField('painel', 'vocalizar_servico', e.target.checked)}
+                  />
+                  Vocalizar Tipo de Serviço
+                </label>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Template da Frase de Vocalização</label>
+                <input
+                  value={painelCfg.template_vocalizacao}
+                  onChange={(e) => updateField('painel', 'template_vocalizacao', e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                />
+                <p className="mt-1 text-[11px] text-slate-500">
+                  Tokens: <code>{'{senha}'}</code>, <code>{'{cliente}'}</code>, <code>{'{local}'}</code>, <code>{'{atendente}'}</code>, <code>{'{servico}'}</code>
+                </p>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Velocidade da Voz ({painelCfg.tts_rate.toFixed(2)}x)
+                  </label>
+                  <input
+                    type="range"
+                    min="0.6"
+                    max="1.4"
+                    step="0.05"
+                    value={painelCfg.tts_rate}
+                    onChange={(e) => updateField('painel', 'tts_rate', Number(e.target.value))}
+                    className="w-full"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">Repetições por Chamada</label>
+                  <select
+                    value={painelCfg.tts_repeticoes}
+                    onChange={(e) => updateField('painel', 'tts_repeticoes', Number(e.target.value))}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm"
+                  >
+                    <option value={1}>1 vez</option>
+                    <option value={2}>2 vezes</option>
+                    <option value={3}>3 vezes</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-4">
+              <button
+                type="button"
+                onClick={testarVozPainel}
+                disabled={playingAudio}
+                className="inline-flex items-center gap-2 rounded-lg border border-indigo-300 bg-indigo-50 px-4 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50"
+              >
+                <Volume2 className="h-4 w-4" /> Testar Alerta + Voz
+              </button>
+              <button
+                type="button"
+                onClick={() => salvar('painel')}
+                className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
+              >
+                <Save className="h-4 w-4" /> Salvar Painel
+              </button>
+            </div>
           </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-600">Modo de Chamada e Vocalização</label>
-            <select
-              value={String(painel.modo_chamada || 'senha_nome')}
-              onChange={(e) => updateField('painel', 'modo_chamada', e.target.value)}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            >
-              <option value="senha_nome">Senha e Nome (+ Local)</option>
-              <option value="apenas_senha">Apenas Senha (+ Local)</option>
-              <option value="apenas_nome">Apenas Nome (+ Local)</option>
-            </select>
+
+          {/* Live Preview do Painel TV */}
+          <div className="lg:col-span-6 rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+            <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-5 py-3">
+              <div className="flex items-center gap-2 text-sm font-semibold text-slate-800">
+                <Eye className="h-4 w-4 text-emerald-600" />
+                Pré-visualização do Painel TV (Live Preview)
+              </div>
+              <a
+                href="/painel"
+                target="_blank"
+                rel="noreferrer"
+                className="text-xs font-semibold text-blue-600 hover:underline"
+              >
+                Abrir Painel Real ↗
+              </a>
+            </div>
+            <div className="p-4 bg-slate-100/80 space-y-3">
+              <PainelPreview config={painelCfg} />
+              <div className="rounded-xl border border-slate-200 bg-white p-3 text-xs text-slate-600">
+                <span className="font-semibold text-slate-800">Frase que será vocalizada: </span>
+                <span className="italic text-indigo-700">
+                  "{buildVocalizationText(
+                    { ...MOCK_TICKET, tipo_local_nome: 'Guichê', numero_local: '03', atendente_nome: 'Carlos', senha: 'PR004' },
+                    painelCfg,
+                  ) || '(silenciado)'}"
+                </span>
+              </div>
+            </div>
           </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-600">Template de Voz</label>
-            <input value={String(painel.template_vocalizacao || '')} onChange={(e) => updateField('painel', 'template_vocalizacao', e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-          </div>
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={Boolean(painel.tts_ativo)} onChange={(e) => updateField('painel', 'tts_ativo', e.target.checked)} />
-            Síntese de Voz (TTS) ativa
-          </label>
-          <button onClick={() => salvar('painel')} className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700">
-            <Save className="h-4 w-4" /> Salvar Painel
-          </button>
         </div>
       )}
 

@@ -123,9 +123,11 @@ type Atendimento struct {
 }
 
 type PainelEvent struct {
-	Type    string        `json:"type"` // "chamada", "snapshot"
-	Current *Atendimento  `json:"current,omitempty"`
-	History []Atendimento `json:"history,omitempty"`
+	Type      string        `json:"type"` // "chamada", "snapshot", "config_updated", "fila_atualizada"
+	UnidadeID int           `json:"unidade_id,omitempty"`
+	Current   *Atendimento  `json:"current,omitempty"`
+	History   []Atendimento `json:"history,omitempty"`
+	Config    any           `json:"config,omitempty"`
 }
 
 type ServiceStat struct {

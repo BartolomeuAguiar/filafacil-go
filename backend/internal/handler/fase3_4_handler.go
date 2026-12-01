@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BartolomeuAguiar/filafacil-go/backend/internal/domain"
 	"github.com/BartolomeuAguiar/filafacil-go/backend/internal/service"
 	"github.com/go-chi/chi/v5"
 )
@@ -527,6 +528,12 @@ func (h *APIHandler) UpdateConfiguracao(w http.ResponseWriter, r *http.Request) 
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
+	}
+	if chave == "painel" {
+		h.hub.Broadcast(domain.PainelEvent{
+			Type:   "config_updated",
+			Config: raw,
+		})
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "saved"})
 }
