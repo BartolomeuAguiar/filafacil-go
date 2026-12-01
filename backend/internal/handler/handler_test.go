@@ -101,3 +101,25 @@ func TestAuthRequiredMissingToken(t *testing.T) {
 		t.Fatalf("esperado 401, obtido %d", rr.Code)
 	}
 }
+
+func TestDangerZoneRequiresSuperuser(t *testing.T) {
+	h := &APIHandler{}
+	regularUser := &domain.User{ID: 5, Username: "operador", IsSuperuser: false}
+
+	req1 := httptest.NewRequest(http.MethodPost, "/api/v1/sistema/zerar-senhas-hoje", nil).
+		WithContext(context.WithValue(context.Background(), middleware.UserCtxKey, regularUser))
+	rr1 := httptest.NewRecorder()
+	h.ZerarSenhasHoje(rr1, req1)
+	if rr1.Code != http.StatusForbidden {
+		t.Fatalf("esperado 403 em ZerarSenhasHoje para não-superusuário, obtido %d", rr1.Code)
+	}
+
+	req2 := httptest.NewRequest(http.MethodPost, "/api/v1/sistema/zerar-senhas-tudo", nil).
+		WithContext(context.WithValue(context.Background(), middleware.UserCtxKey, regularUser))
+	rr2 := httptest.NewRecorder()
+	h.ZerarSenhasTudo(rr2, req2)
+	if rr2.Code != http.StatusForbidden {
+		t.Fatalf("esperado 403 em ZerarSenhasTudo para não-superusuário, obtido %d", rr2.Code)
+	}
+}
+

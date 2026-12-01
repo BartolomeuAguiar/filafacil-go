@@ -1,9 +1,19 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { CheckSquare, ListChecks, Plus, Save, Search, Shield, Square, Trash2, X } from 'lucide-react';
-import { api, type Prioridade, type Role, type Servico, type Setor, type TipoLocal, type Unidade, type User } from '../api/client';
+import { api, type ModulePermission, type Prioridade, type Role, type Servico, type Setor, type TipoLocal, type Unidade, type User } from '../api/client';
 
-type Tab = 'unidades' | 'setores' | 'servicos' | 'tipos_local' | 'prioridades' | 'usuarios' | 'atendentes';
+type Tab = 'unidades' | 'setores' | 'servicos' | 'tipos_local' | 'prioridades' | 'usuarios' | 'atendentes' | 'roles';
+
+const MODULE_LABELS: Record<string, string> = {
+  dashboard: 'Dashboard & Monitor',
+  triagem: 'Triagem & Agendamentos',
+  atendimento: 'Mesa de Atendimento & Clientes',
+  relatorios: 'Relatórios & Exportação',
+  estrutura: 'Estrutura & Cadastros',
+  usuarios: 'Usuários & Perfis RBAC',
+  configuracoes: 'Configurações & Auditoria',
+};
 
 export function CadastrosPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -23,6 +33,7 @@ export function CadastrosPage() {
   // Form states
   const [nome, setNome] = useState('');
   const [codigo, setCodigo] = useState('');
+  const [descricao, setDescricao] = useState('');
   const [unidadeId, setUnidadeId] = useState(1);
   const [setorId, setSetorId] = useState<number | undefined>(undefined);
   const [peso, setPeso] = useState(0);
@@ -37,6 +48,11 @@ export function CadastrosPage() {
   const [editingUserServicos, setEditingUserServicos] = useState<User | null>(null);
   const [selectedServicoIds, setSelectedServicoIds] = useState<number[]>([]);
   const [savingServicos, setSavingServicos] = useState(false);
+
+  // Matriz de Permissões RBAC
+  const [editingRole, setEditingRole] = useState<Role | null>(null);
+  const [rolePerms, setRolePerms] = useState<ModulePermission[]>([]);
+  const [savingPerms, setSavingPerms] = useState(false);
 
   function notify(text: string, type: 'success' | 'error' = 'success') {
     setMsg(text);
@@ -93,6 +109,8 @@ export function CadastrosPage() {
         await api.crud.createTipoLocal({ nome });
       } else if (tab === 'prioridades') {
         await api.crud.createPrioridade({ nome, peso, fator_envelhecimento: 10, cor_hex: corHex, ativo: true });
+      } else if (tab === 'roles') {
+        await api.crud.createRole({ nome, descricao });
       } else if (tab === 'usuarios') {
         await api.crud.createUser({
           username,
@@ -107,6 +125,7 @@ export function CadastrosPage() {
       }
       setNome('');
       setCodigo('');
+      setDescricao('');
       setUsername('');
       setPassword('');
       notify('Registro adicionado com sucesso!', 'success');
@@ -155,6 +174,49 @@ export function CadastrosPage() {
     }
   }
 
+  async function abrirMatrizRole(r: Role) {
+    setEditingRole(r);
+    try {
+      const res = await api.crud.getRolePermissions(r.id);
+      setRolePerms(res.permissions);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Erro ao carregar permissões do perfil', 'error');
+      setEditingRole(null);
+    }
+  }
+
+  function togglePerm(modulo: string, campo: keyof Omit<ModulePermission, 'modulo'>) {
+    setRolePerms((prev) =>
+      prev.map((p) => (p.modulo === modulo ? { ...p, [campo]: !p[campo] } : p)),
+    );
+  }
+
+  function alternarTodasPerms(marcar: boolean) {
+    setRolePerms((prev) =>
+      prev.map((p) => ({
+        ...p,
+        pode_visualizar: marcar,
+        pode_criar: marcar,
+        pode_editar: marcar,
+        pode_excluir: marcar,
+      })),
+    );
+  }
+
+  async function salvarMatrizRole() {
+    if (!editingRole) return;
+    setSavingPerms(true);
+    try {
+      await api.crud.saveRolePermissions(editingRole.id, rolePerms);
+      notify(`Permissões do perfil "${editingRole.nome}" atualizadas com sucesso!`, 'success');
+      setEditingRole(null);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Erro ao salvar permissões', 'error');
+    } finally {
+      setSavingPerms(false);
+    }
+  }
+
   async function alterarUnidadeOuPerfil(u: User, nextUnidadeId?: number, nextRoleId?: number) {
     try {
       await api.crud.updateUser(u.id, {
@@ -179,6 +241,7 @@ export function CadastrosPage() {
     { key: 'prioridades', label: 'Prioridades' },
     { key: 'usuarios', label: 'Usuários' },
     { key: 'atendentes', label: 'Serviços por Atendente' },
+    { key: 'roles', label: 'Perfis (RBAC)' },
   ];
 
   // Agrupamento de serviços por setor para o modal
@@ -284,6 +347,12 @@ export function CadastrosPage() {
                 <div>
                   <label className="mb-1 block text-xs font-medium text-slate-600">{tab === 'unidades' ? 'Código' : 'Sigla'}</label>
                   <input value={codigo} onChange={(e) => setCodigo(e.target.value)} required className="w-28 rounded-lg border border-slate-300 px-3 py-2 text-sm uppercase" placeholder="EX" />
+                </div>
+              )}
+              {tab === 'roles' && (
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-600">Descrição</label>
+                  <input value={descricao} onChange={(e) => setDescricao(e.target.value)} className="w-64 rounded-lg border border-slate-300 px-3 py-2 text-sm" placeholder="Descrição do perfil" />
                 </div>
               )}
               {tab === 'setores' && (
@@ -493,6 +562,21 @@ export function CadastrosPage() {
                 </div>
               </div>
             ))}
+            {tab === 'roles' && roles.map((r) => (
+              <div key={r.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                <div>
+                  <span className="font-semibold text-slate-900">{r.nome}</span>
+                  {r.descricao && <p className="text-xs text-slate-500">{r.descricao}</p>}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => abrirMatrizRole(r)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
+                >
+                  <Shield className="h-3.5 w-3.5" /> Matriz de Permissões
+                </button>
+              </div>
+            ))}
           </div>
         </div>
       )}
@@ -598,6 +682,94 @@ export function CadastrosPage() {
               >
                 <Save className="h-3.5 w-3.5" /> {savingServicos ? 'Salvando...' : 'Salvar Serviços'}
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Matriz de Permissões RBAC */}
+      {editingRole && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-3xl rounded-2xl bg-white shadow-xl border border-slate-200 overflow-hidden">
+            <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
+              <div>
+                <h3 className="text-lg font-bold text-slate-900">Matriz de Permissões — {editingRole.nome}</h3>
+                <p className="text-xs text-slate-500">Defina os acessos permitidos por módulo para este perfil.</p>
+              </div>
+              <button onClick={() => setEditingRole(null)} className="text-slate-400 hover:text-slate-700">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="max-h-[60vh] overflow-y-auto p-6">
+              <div className="overflow-x-auto rounded-xl border border-slate-200">
+                <table className="w-full text-sm">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-xs font-semibold uppercase text-slate-500">
+                    <tr>
+                      <th className="px-4 py-3 text-left">Módulo</th>
+                      <th className="px-3 py-3 text-center">Visualizar</th>
+                      <th className="px-3 py-3 text-center">Criar</th>
+                      <th className="px-3 py-3 text-center">Editar</th>
+                      <th className="px-3 py-3 text-center">Excluir</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {rolePerms.map((p) => (
+                      <tr key={p.modulo} className="hover:bg-slate-50/70">
+                        <td className="px-4 py-3 font-medium text-slate-800">
+                          {MODULE_LABELS[p.modulo] || p.modulo}
+                        </td>
+                        {(['pode_visualizar', 'pode_criar', 'pode_editar', 'pode_excluir'] as const).map((campo) => (
+                          <td key={campo} className="px-3 py-3 text-center">
+                            <input
+                              type="checkbox"
+                              checked={p[campo]}
+                              onChange={() => togglePerm(p.modulo, campo)}
+                              className="h-4 w-4 rounded border-slate-300 text-indigo-600 cursor-pointer"
+                            />
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-6 py-3.5">
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => alternarTodasPerms(true)}
+                  className="inline-flex items-center gap-1 rounded-md border border-indigo-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-50"
+                >
+                  <CheckSquare className="h-3.5 w-3.5" /> Marcar Todos
+                </button>
+                <button
+                  type="button"
+                  onClick={() => alternarTodasPerms(false)}
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100"
+                >
+                  <Square className="h-3.5 w-3.5" /> Desmarcar Todos
+                </button>
+              </div>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingRole(null)}
+                  className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  onClick={salvarMatrizRole}
+                  disabled={savingPerms}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+                >
+                  <Save className="h-3.5 w-3.5" /> {savingPerms ? 'Salvando...' : 'Salvar Permissões'}
+                </button>
+              </div>
             </div>
           </div>
         </div>

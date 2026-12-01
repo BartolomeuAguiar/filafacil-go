@@ -188,6 +188,57 @@ func (s *QueueService) TransferTicket(ctx context.Context, id int64, novoServico
 	return s.GetByID(ctx, id)
 }
 
+func (s *QueueService) ReclassifyTicket(ctx context.Context, id int64, novoServicoID, novaPrioridadeID, usuarioID int) (*domain.Atendimento, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+
+	var currentStatus domain.TicketStatus
+	if err := tx.QueryRow(ctx, `SELECT status FROM atendimentos WHERE id = $1 FOR UPDATE`, id).Scan(&currentStatus); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, errors.New("atendimento não encontrado")
+		}
+		return nil, err
+	}
+	if !IsActiveStatus(currentStatus) {
+		return nil, fmt.Errorf("%w: apenas senhas chamadas ou em atendimento podem ser reclassificadas", ErrInvalidStatusTransition)
+	}
+
+	if novoServicoID > 0 {
+		var exists bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM servicos WHERE id = $1 AND ativo = true)`, novoServicoID).Scan(&exists); err != nil || !exists {
+			return nil, errors.New("serviço inválido")
+		}
+		if _, err := tx.Exec(ctx, `UPDATE atendimentos SET servico_id = $1 WHERE id = $2`, novoServicoID, id); err != nil {
+			return nil, err
+		}
+	}
+	if novaPrioridadeID > 0 {
+		var exists bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM prioridades WHERE id = $1 AND ativo = true)`, novaPrioridadeID).Scan(&exists); err != nil || !exists {
+			return nil, errors.New("prioridade inválida")
+		}
+		if _, err := tx.Exec(ctx, `UPDATE atendimentos SET prioridade_id = $1 WHERE id = $2`, novaPrioridadeID, id); err != nil {
+			return nil, err
+		}
+	}
+
+	if _, err := tx.Exec(ctx,
+		`INSERT INTO historico_atendimentos (atendimento_id, usuario_id, acao, detalhes)
+		 VALUES ($1, $2, 'RECLASSIFICADA', jsonb_build_object('servico_id', $3::int, 'prioridade_id', $4::int))`,
+		id, usuarioID, novoServicoID, novaPrioridadeID,
+	); err != nil {
+		return nil, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return s.GetByID(ctx, id)
+}
+
 func (s *QueueService) UndoTicket(ctx context.Context, id int64, usuarioID int) (*domain.Atendimento, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {

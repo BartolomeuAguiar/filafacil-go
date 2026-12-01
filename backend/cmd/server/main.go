@@ -76,6 +76,7 @@ func main() {
 	r.Get("/api/v1/painel/snapshot", h.PainelSnapshot)
 	r.Get("/ws/painel", h.PainelWS)
 	r.With(publicLimit).Get("/api/v1/validacao/{codigo}", h.ValidarSenha)
+	r.With(publicLimit).Post("/api/v1/totem/emitir", h.TotemEmitTicket)
 	r.With(publicLimit).Post("/api/v1/agendamentos/publico", h.CriarAgendamentoPublico)
 	r.Post("/api/v1/agendamentos/{id}/csat", h.AvaliarCSAT)
 
@@ -106,6 +107,7 @@ func main() {
 		r.With(middleware.RequirePermission("atendimento", "editar")).Post("/api/v1/atendimento/chamar-proximo", h.CallNext)
 		r.With(middleware.RequirePermission("atendimento", "editar")).Post("/api/v1/atendimento/{id}/chamar", h.CallSpecific)
 		r.With(middleware.RequirePermission("atendimento", "editar")).Post("/api/v1/atendimento/{id}/transferir", h.TransferTicket)
+		r.With(middleware.RequirePermission("atendimento", "editar")).Patch("/api/v1/atendimento/{id}/reclassificar", h.ReclassifyTicket)
 		r.With(middleware.RequirePermission("atendimento", "editar")).Post("/api/v1/atendimento/{id}/desfazer", h.UndoTicket)
 		r.With(middleware.RequirePermission("atendimento", "editar")).Patch("/api/v1/atendimento/{id}/status", h.UpdateTicketStatus)
 
@@ -121,9 +123,13 @@ func main() {
 		r.With(middleware.RequirePermission("relatorios", "visualizar")).Get("/api/v1/relatorios/atendimentos", h.RelatorioAtendimentos)
 		r.With(middleware.RequirePermission("relatorios", "visualizar")).Get("/api/v1/relatorios/exportar.csv", h.ExportarRelatorioCSV)
 
-		// Configurações
+		// Configurações, Auditoria & Zona de Perigo
 		r.With(middleware.RequirePermission("configuracoes", "visualizar")).Get("/api/v1/configuracoes", h.GetConfiguracoes)
 		r.With(middleware.RequirePermission("configuracoes", "editar")).Put("/api/v1/configuracoes/{chave}", h.UpdateConfiguracao)
+		r.With(middleware.RequirePermission("configuracoes", "editar")).Post("/api/v1/configuracoes/active-directory/testar", h.TestLDAPConnection)
+		r.With(middleware.RequirePermission("configuracoes", "visualizar")).Get("/api/v1/auditoria", h.ListAuditLogs)
+		r.Post("/api/v1/sistema/zerar-senhas-hoje", h.ZerarSenhasHoje)
+		r.Post("/api/v1/sistema/zerar-senhas-tudo", h.ZerarSenhasTudo)
 
 		// CRUDs Estrutura & Cadastros
 		r.With(middleware.RequirePermission("estrutura", "visualizar")).Get("/api/v1/crud/unidades", h.CrudListUnidades)
@@ -146,8 +152,11 @@ func main() {
 		r.With(middleware.RequirePermission("estrutura", "criar")).Post("/api/v1/crud/tipos-local", h.CrudCreateTipoLocal)
 		r.With(middleware.RequirePermission("estrutura", "excluir")).Delete("/api/v1/crud/tipos-local/{id}", h.CrudDeleteTipoLocal)
 
-		// CRUD Usuários & Perfis
+		// CRUD Usuários & Perfis RBAC
 		r.With(middleware.RequirePermission("usuarios", "visualizar")).Get("/api/v1/crud/roles", h.CrudListRoles)
+		r.With(middleware.RequirePermission("usuarios", "criar")).Post("/api/v1/crud/roles", h.CrudCreateRole)
+		r.With(middleware.RequirePermission("usuarios", "visualizar")).Get("/api/v1/crud/roles/{id}/permissions", h.CrudGetRolePermissions)
+		r.With(middleware.RequirePermission("usuarios", "editar")).Put("/api/v1/crud/roles/{id}/permissions", h.CrudSaveRolePermissions)
 		r.With(middleware.RequirePermission("usuarios", "visualizar")).Get("/api/v1/crud/usuarios", h.CrudListUsers)
 		r.With(middleware.RequirePermission("usuarios", "criar")).Post("/api/v1/crud/usuarios", h.CrudCreateUser)
 		r.With(middleware.RequirePermission("usuarios", "editar")).Put("/api/v1/crud/usuarios/{id}", h.CrudUpdateUser)

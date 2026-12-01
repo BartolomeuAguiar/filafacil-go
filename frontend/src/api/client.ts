@@ -195,6 +195,18 @@ export interface Role {
   descricao: string;
 }
 
+export interface AuditLogItem {
+  id: number;
+  user_id?: number;
+  username: string;
+  action: string;
+  model_name: string;
+  object_id: string;
+  payload: unknown;
+  hash_integridade: string;
+  created_at: string;
+}
+
 export const api = {
   login: (username: string, password: string, method: 'local' | 'ad' = 'local') =>
     request<{ token: string; user: User }>('/api/v1/auth/login', {
@@ -299,6 +311,15 @@ export const api = {
     deleteTipoLocal: (id: number) => request<{ status: string }>(`/api/v1/crud/tipos-local/${id}`, { method: 'DELETE' }),
 
     listRoles: () => request<{ items: Role[] }>('/api/v1/crud/roles'),
+    createRole: (data: { nome: string; descricao: string }) =>
+      request<Role>('/api/v1/crud/roles', { method: 'POST', body: JSON.stringify(data) }),
+    getRolePermissions: (roleId: number) =>
+      request<{ role_id: number; permissions: ModulePermission[] }>(`/api/v1/crud/roles/${roleId}/permissions`),
+    saveRolePermissions: (roleId: number, permissions: ModulePermission[]) =>
+      request<{ role_id: number; status: string }>(`/api/v1/crud/roles/${roleId}/permissions`, {
+        method: 'PUT',
+        body: JSON.stringify({ permissions }),
+      }),
     listUsers: () => request<{ items: User[] }>('/api/v1/crud/usuarios'),
     createUser: (data: { username: string; password: string; nome_completo: string; nome_atendimento: string; email: string; role_id?: number; unidade_id?: number; is_superuser: boolean; servico_ids?: number[] }) =>
       request<User>('/api/v1/crud/usuarios', { method: 'POST', body: JSON.stringify(data) }),
@@ -311,6 +332,36 @@ export const api = {
       request<{ user_id: number; servico_ids: number[] }>(`/api/v1/crud/usuarios/${userId}/servicos`, {
         method: 'PUT',
         body: JSON.stringify({ servico_ids }),
+      }),
+  },
+
+  totemEmitir: (unidade_id: number, servico_id: number, prioridade_id: number) =>
+    request<{ ticket: Atendimento; config: PrintConfig; print_message?: string }>('/api/v1/totem/emitir', {
+      method: 'POST',
+      body: JSON.stringify({ unidade_id, servico_id, prioridade_id }),
+    }),
+
+  reclassificar: (id: number, servico_id: number, prioridade_id: number) =>
+    request<Atendimento>(`/api/v1/atendimento/${id}/reclassificar`, {
+      method: 'PATCH',
+      body: JSON.stringify({ servico_id, prioridade_id }),
+    }),
+
+  auditoria: {
+    list: (q = '', action = '') =>
+      request<{ items: AuditLogItem[] }>(
+        `/api/v1/auditoria?q=${encodeURIComponent(q)}&action=${encodeURIComponent(action)}`,
+      ),
+  },
+
+  sistema: {
+    zerarSenhasHoje: () =>
+      request<{ status: string; removidos: number; message: string }>('/api/v1/sistema/zerar-senhas-hoje', {
+        method: 'POST',
+      }),
+    zerarSenhasTudo: () =>
+      request<{ status: string; removidos: number; message: string }>('/api/v1/sistema/zerar-senhas-tudo', {
+        method: 'POST',
       }),
   },
 
@@ -351,6 +402,11 @@ export const api = {
     getAll: () => request<Record<string, Record<string, unknown>>>('/api/v1/configuracoes'),
     update: (chave: string, valor: Record<string, unknown>) =>
       request<{ status: string }>(`/api/v1/configuracoes/${chave}`, { method: 'PUT', body: JSON.stringify(valor) }),
+    testarLDAP: (data: { servidor: string; porta?: number; search_dn?: string; search_password?: string; usar_ssl?: boolean }) =>
+      request<{ status: string; message: string }>('/api/v1/configuracoes/active-directory/testar', {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
   },
 
   validarSenha: (codigo: string) =>

@@ -1,6 +1,6 @@
 import { Component, useEffect, useState, type ReactNode } from 'react';
 import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router-dom';
-import { BarChart3, Calendar, FileSpreadsheet, Headset, LogOut, Monitor, Settings2, Sliders, Tag, Ticket, Users } from 'lucide-react';
+import { BarChart3, Calendar, FileSpreadsheet, Headset, LogOut, Monitor, Settings2, ShieldCheck, Sliders, Smartphone, Tag, Ticket, Users } from 'lucide-react';
 import { api, getToken, setToken, type User } from './api/client';
 import { LoginPage } from './pages/LoginPage';
 import { DashboardPage } from './pages/DashboardPage';
@@ -14,6 +14,8 @@ import { ConfiguracoesPage } from './pages/ConfiguracoesPage';
 import { VersaoPage } from './pages/VersaoPage';
 import { PainelTVPage } from './pages/PainelTVPage';
 import { ValidarSenhaPage } from './pages/ValidarSenhaPage';
+import { TotemPage } from './pages/TotemPage';
+import { AuditoriaPage } from './pages/AuditoriaPage';
 
 class ErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean; message: string }> {
   state = { hasError: false, message: '' };
@@ -69,6 +71,7 @@ export function App() {
       <BrowserRouter>
         <Routes>
           <Route path="/painel" element={<PainelTVPage />} />
+          <Route path="/totem" element={<TotemPage />} />
           <Route path="/validar" element={<ValidarSenhaPage />} />
           <Route
             path="/*"
@@ -77,9 +80,9 @@ export function App() {
                 <LoginPage onSuccess={setUser} />
               ) : (
                 <div className="min-h-screen bg-slate-50">
-                  <header className="border-b border-slate-200 bg-white">
+                  <header className="no-print border-b border-slate-200 bg-white">
                     <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3">
-                      <div className="flex flex-wrap items-center gap-5">
+                      <div className="flex flex-wrap items-center gap-4">
                         <span className="text-lg font-bold text-blue-600">FilaFácil Go</span>
                         <nav className="flex flex-wrap items-center gap-3 text-sm font-medium text-slate-600">
                           <Link to="/dashboard" className="inline-flex items-center gap-1 hover:text-blue-600">
@@ -106,11 +109,17 @@ export function App() {
                           <Link to="/configuracoes" className="inline-flex items-center gap-1 hover:text-blue-600">
                             <Sliders className="h-4 w-4" /> Configs
                           </Link>
+                          <Link to="/auditoria" className="inline-flex items-center gap-1 hover:text-blue-600">
+                            <ShieldCheck className="h-4 w-4" /> Auditoria
+                          </Link>
                           <Link to="/versao" className="inline-flex items-center gap-1 hover:text-blue-600">
                             <Tag className="h-4 w-4" /> Versão
                           </Link>
                           <Link to="/painel" target="_blank" className="inline-flex items-center gap-1 hover:text-blue-600">
                             <Monitor className="h-4 w-4" /> Painel TV
+                          </Link>
+                          <Link to="/totem" target="_blank" className="inline-flex items-center gap-1 hover:text-blue-600">
+                            <Smartphone className="h-4 w-4" /> Totem
                           </Link>
                         </nav>
                       </div>
@@ -134,7 +143,8 @@ export function App() {
                       <Route path="/clientes" element={<ClientesPage />} />
                       <Route path="/relatorios" element={<RelatoriosPage />} />
                       <Route path="/cadastros" element={<CadastrosPage />} />
-                      <Route path="/configuracoes" element={<ConfiguracoesPage />} />
+                      <Route path="/configuracoes" element={<ConfiguracoesPage user={user} />} />
+                      <Route path="/auditoria" element={<AuditoriaPage />} />
                       <Route path="/versao" element={<VersaoPage />} />
                       <Route path="*" element={<Navigate to="/dashboard" replace />} />
                     </Routes>

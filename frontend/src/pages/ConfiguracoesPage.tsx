@@ -1,11 +1,12 @@
 import { useEffect, useState, type ChangeEvent } from 'react';
-import { Eye, Monitor, Play, Printer, RefreshCw, Save, Server, Trash2, Upload, Volume2 } from 'lucide-react';
-import { api, type Atendimento, type PrintConfig } from '../api/client';
+import { Link } from 'react-router-dom';
+import { AlertTriangle, Eye, ListChecks, Monitor, Play, Printer, RefreshCw, Save, Server, ShieldCheck, Smartphone, Trash2, Upload, Volume2 } from 'lucide-react';
+import { api, type Atendimento, type PrintConfig, type User } from '../api/client';
 import { TicketReceipt } from '../components/TicketReceipt';
 import { PainelPreview } from '../components/PainelPreview';
 import { buildVocalizationText, normalizePainelConfig, playAlertSound, speakText } from '../utils/painelSpeech';
 
-type ConfigTab = 'impressao' | 'painel' | 'ad';
+type ConfigTab = 'impressao' | 'painel' | 'ad' | 'sistema';
 
 const MOCK_TICKET: Atendimento = {
   id: 0,
@@ -52,7 +53,7 @@ function resizeImageToDataUrl(file: File, maxWidth = 320, maxHeight = 140): Prom
   });
 }
 
-export function ConfiguracoesPage() {
+export function ConfiguracoesPage({ user }: { user: User }) {
   const [tab, setTab] = useState<ConfigTab>('impressao');
   const [configs, setConfigs] = useState<Record<string, Record<string, unknown>>>({});
   const [msg, setMsg] = useState('');
@@ -63,6 +64,12 @@ export function ConfiguracoesPage() {
   const [listingPrinters, setListingPrinters] = useState(false);
   const [testingPrinter, setTestingPrinter] = useState(false);
   const [printerFeedback, setPrinterFeedback] = useState<{ text: string; ok: boolean } | null>(null);
+
+  // Estados LDAP & Zona de Perigo
+  const [testingLDAP, setTestingLDAP] = useState(false);
+  const [ldapFeedback, setLdapFeedback] = useState<{ text: string; ok: boolean } | null>(null);
+  const [dangerConfirm, setDangerConfirm] = useState<'hoje' | 'tudo' | null>(null);
+  const [dangerBusy, setDangerBusy] = useState(false);
 
   useEffect(() => {
     api.configuracoes.getAll().then(setConfigs).catch(() => {});
@@ -231,6 +238,14 @@ export function ConfiguracoesPage() {
             }`}
           >
             <Server className="h-4 w-4" /> Active Directory / LDAP
+          </button>
+          <button
+            onClick={() => setTab('sistema')}
+            className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition ${
+              tab === 'sistema' ? 'bg-blue-600 text-white shadow-sm' : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            <AlertTriangle className="h-4 w-4" /> Gestão & Zona de Perigo
           </button>
         </div>
 
@@ -734,22 +749,264 @@ export function ConfiguracoesPage() {
       {/* ABA: ACTIVE DIRECTORY / LDAP */}
       {tab === 'ad' && (
         <div className="no-print max-w-2xl rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
-          <h3 className="font-semibold text-slate-900">Active Directory / LDAP</h3>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-600">Servidor LDAP</label>
-            <input value={String(ad.servidor || '')} onChange={(e) => updateField('active_directory', 'servidor', e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" placeholder="ldap.empresa.local" />
+          <h3 className="text-lg font-semibold text-slate-900">Active Directory / LDAP</h3>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-xs font-semibold text-slate-700">Servidor LDAP</label>
+              <input
+                value={String(ad.servidor || '')}
+                onChange={(e) => updateField('active_directory', 'servidor', e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                placeholder="ldap.empresa.local"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">Porta</label>
+              <input
+                type="number"
+                value={Number(ad.porta || 389)}
+                onChange={(e) => updateField('active_directory', 'porta', Number(e.target.value) || 389)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono"
+              />
+            </div>
           </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-600">Domínio</label>
-            <input value={String(ad.dominio || '')} onChange={(e) => updateField('active_directory', 'dominio', e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" placeholder="EMPRESA" />
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">Domínio</label>
+              <input
+                value={String(ad.dominio || '')}
+                onChange={(e) => updateField('active_directory', 'dominio', e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                placeholder="EMPRESA"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">Base DN</label>
+              <input
+                value={String(ad.base_dn || '')}
+                onChange={(e) => updateField('active_directory', 'base_dn', e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                placeholder="dc=empresa,dc=local"
+              />
+            </div>
           </div>
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={Boolean(ad.habilitado)} onChange={(e) => updateField('active_directory', 'habilitado', e.target.checked)} />
-            Autenticação AD habilitada
-          </label>
-          <button onClick={() => salvar('active_directory')} className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700">
-            <Save className="h-4 w-4" /> Salvar AD
-          </button>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">Search DN (Opcional)</label>
+              <input
+                value={String(ad.search_dn || '')}
+                onChange={(e) => updateField('active_directory', 'search_dn', e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                placeholder="cn=service,dc=empresa,dc=local"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">Senha do Search DN</label>
+              <input
+                type="password"
+                value={String(ad.search_password || '')}
+                onChange={(e) => updateField('active_directory', 'search_password', e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                placeholder="••••••"
+              />
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-6">
+            <label className="flex items-center gap-2 text-sm cursor-pointer">
+              <input
+                type="checkbox"
+                checked={Boolean(ad.usar_ssl)}
+                onChange={(e) => updateField('active_directory', 'usar_ssl', e.target.checked)}
+              />
+              Usar SSL / TLS (LDAPS)
+            </label>
+            <label className="flex items-center gap-2 text-sm cursor-pointer">
+              <input
+                type="checkbox"
+                checked={Boolean(ad.habilitado)}
+                onChange={(e) => updateField('active_directory', 'habilitado', e.target.checked)}
+              />
+              Autenticação AD habilitada
+            </label>
+          </div>
+          {ldapFeedback && (
+            <div
+              className={`rounded-lg border px-3 py-2 text-xs ${
+                ldapFeedback.ok
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                  : 'border-rose-200 bg-rose-50 text-rose-800'
+              }`}
+            >
+              {ldapFeedback.text}
+            </div>
+          )}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-4">
+            <button
+              type="button"
+              disabled={testingLDAP}
+              onClick={async () => {
+                setTestingLDAP(true);
+                setLdapFeedback(null);
+                try {
+                  const res = await api.configuracoes.testarLDAP({
+                    servidor: String(ad.servidor || ''),
+                    porta: Number(ad.porta || (ad.usar_ssl ? 636 : 389)),
+                    search_dn: String(ad.search_dn || ''),
+                    search_password: String(ad.search_password || ''),
+                    usar_ssl: Boolean(ad.usar_ssl),
+                  });
+                  setLdapFeedback({ text: res.message, ok: true });
+                } catch (err) {
+                  setLdapFeedback({ text: err instanceof Error ? err.message : 'Erro ao testar LDAP', ok: false });
+                } finally {
+                  setTestingLDAP(false);
+                }
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-blue-300 bg-blue-50 px-4 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-100 disabled:opacity-50"
+            >
+              <Server className="h-4 w-4" /> {testingLDAP ? 'Testando...' : 'Testar Conexão LDAP'}
+            </button>
+            <button
+              onClick={() => salvar('active_directory')}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
+            >
+              <Save className="h-4 w-4" /> Salvar AD
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ABA: GESTÃO & ZONA DE PERIGO */}
+      {tab === 'sistema' && (
+        <div className="no-print space-y-6">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <Link
+              to="/cadastros?tab=atendentes"
+              className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm hover:border-blue-400 transition space-y-1.5"
+            >
+              <ListChecks className="h-5 w-5 text-blue-600" />
+              <h4 className="font-bold text-slate-900 text-sm">Serviços por Atendente</h4>
+              <p className="text-xs text-slate-500">Defina quais serviços cada atendente pode chamar na fila.</p>
+            </Link>
+            <Link
+              to="/cadastros?tab=roles"
+              className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm hover:border-blue-400 transition space-y-1.5"
+            >
+              <ShieldCheck className="h-5 w-5 text-indigo-600" />
+              <h4 className="font-bold text-slate-900 text-sm">Perfis de Acesso (RBAC)</h4>
+              <p className="text-xs text-slate-500">Configure a matriz de permissões por módulo e perfil.</p>
+            </Link>
+            <Link
+              to="/auditoria"
+              className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm hover:border-blue-400 transition space-y-1.5"
+            >
+              <ShieldCheck className="h-5 w-5 text-emerald-600" />
+              <h4 className="font-bold text-slate-900 text-sm">Auditoria LGPD</h4>
+              <p className="text-xs text-slate-500">Consulte a trilha de ações críticas com hash SHA-256.</p>
+            </Link>
+            <Link
+              to="/totem"
+              target="_blank"
+              className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm hover:border-blue-400 transition space-y-1.5"
+            >
+              <Smartphone className="h-5 w-5 text-amber-600" />
+              <h4 className="font-bold text-slate-900 text-sm">Totem de Autoatendimento ↗</h4>
+              <p className="text-xs text-slate-500">Abrir tela cheia pública para o cidadão retirar senha.</p>
+            </Link>
+          </div>
+
+          {user.is_superuser && (
+            <div className="rounded-2xl border-2 border-rose-200 bg-white shadow-sm overflow-hidden">
+              <div className="flex items-center gap-2 bg-rose-600 px-5 py-3 text-white">
+                <AlertTriangle className="h-5 w-5" />
+                <h3 className="font-bold">Zona de Perigo (Exclusivo Superusuário)</h3>
+              </div>
+              <div className="p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-amber-200 bg-amber-50/60 p-4">
+                  <div>
+                    <h4 className="font-bold text-slate-900 text-sm">Zerar Somente Senhas de Hoje</h4>
+                    <p className="text-xs text-slate-600">
+                      Apaga apenas as senhas emitidas na data atual e reinicia a contagem diária (001).
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setDangerConfirm('hoje')}
+                    className="rounded-lg border border-amber-500 bg-white px-4 py-2 text-xs font-bold text-amber-800 hover:bg-amber-100"
+                  >
+                    Zerar Senhas de Hoje
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-rose-200 bg-rose-50/60 p-4">
+                  <div>
+                    <h4 className="font-bold text-rose-800 text-sm">Zerar TODAS as Senhas (Histórico Completo)</h4>
+                    <p className="text-xs text-slate-600">
+                      Remove permanentemente todos os atendimentos e sequenciais de todos os dias.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setDangerConfirm('tudo')}
+                    className="rounded-lg bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700"
+                  >
+                    Zerar TUDO
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Modal de Confirmação da Zona de Perigo */}
+      {dangerConfirm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl border border-rose-200 bg-white p-6 shadow-xl space-y-4">
+            <div className="flex items-center gap-2 text-rose-700">
+              <AlertTriangle className="h-6 w-6" />
+              <h3 className="text-lg font-bold">
+                {dangerConfirm === 'hoje' ? 'Confirmar Zerar Senhas de Hoje?' : 'Confirmar Zerar TODO o Histórico?'}
+              </h3>
+            </div>
+            <p className="text-sm text-slate-600">
+              {dangerConfirm === 'hoje'
+                ? 'Esta operação apagará todas as senhas emitidas hoje e reiniciará o sequencial diário. A ação será registrada na auditoria.'
+                : 'ATENÇÃO: Esta operação apagará irreversivelmente TODOS os atendimentos de todos os dias. A ação será registrada na auditoria.'}
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setDangerConfirm(null)}
+                disabled={dangerBusy}
+                className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={dangerBusy}
+                onClick={async () => {
+                  setDangerBusy(true);
+                  try {
+                    const res =
+                      dangerConfirm === 'hoje'
+                        ? await api.sistema.zerarSenhasHoje()
+                        : await api.sistema.zerarSenhasTudo();
+                    notify(res.message, 'success');
+                    setDangerConfirm(null);
+                  } catch (err) {
+                    notify(err instanceof Error ? err.message : 'Erro ao executar operação', 'error');
+                  } finally {
+                    setDangerBusy(false);
+                  }
+                }}
+                className="rounded-lg bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-50"
+              >
+                {dangerBusy ? 'Executando...' : 'Confirmar Exclusão'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

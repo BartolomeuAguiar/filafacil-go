@@ -10,6 +10,7 @@ import {
   Power,
   RefreshCw,
   RotateCcw,
+  SlidersHorizontal,
   TrendingUp,
   Wifi,
   WifiOff,
@@ -17,7 +18,7 @@ import {
   XCircle,
   Zap,
 } from 'lucide-react';
-import { api, type Atendimento, type Servico, type SessaoAtendimento, type TipoLocal, type User } from '../api/client';
+import { api, type Atendimento, type Prioridade, type Servico, type SessaoAtendimento, type TipoLocal, type User } from '../api/client';
 import { useQueueRealtime } from '../hooks/useQueueRealtime';
 
 export function AtendimentoPage({ user }: { user: User }) {
@@ -27,10 +28,14 @@ export function AtendimentoPage({ user }: { user: User }) {
   const [atual, setAtual] = useState<Atendimento | null>(null);
   const [tiposLocal, setTiposLocal] = useState<TipoLocal[]>([]);
   const [servicos, setServicos] = useState<Servico[]>([]);
+  const [prioridades, setPrioridades] = useState<Prioridade[]>([]);
   const [tipoLocalId, setTipoLocalId] = useState<number>(1);
   const [numeroLocal, setNumeroLocal] = useState(user.ultimo_numero_local || '01');
   const [transferServicoId, setTransferServicoId] = useState<number>(0);
   const [showTransfer, setShowTransfer] = useState(false);
+  const [showReclassificar, setShowReclassificar] = useState(false);
+  const [reclassServicoId, setReclassServicoId] = useState<number>(0);
+  const [reclassPrioridadeId, setReclassPrioridadeId] = useState<number>(0);
   const [agruparPorServico, setAgruparPorServico] = useState(true);
   const [msg, setMsg] = useState('');
   const [msgType, setMsgType] = useState<'success' | 'warning'>('warning');
@@ -78,6 +83,7 @@ export function AtendimentoPage({ user }: { user: User }) {
       setAtual(ticketAtivo);
       if (!ticketAtivo) {
         setShowTransfer(false);
+        setShowReclassificar(false);
       }
       setFila(f.items);
       setHistorico(h.items);
@@ -96,8 +102,13 @@ export function AtendimentoPage({ user }: { user: User }) {
     api.catalogos().then((c) => {
       setTiposLocal(c.tipos_local);
       setServicos(c.servicos);
+      setPrioridades(c.prioridades);
       if (c.tipos_local.length > 0) setTipoLocalId(c.tipos_local[0].id);
-      if (c.servicos.length > 0) setTransferServicoId(c.servicos[0].id);
+      if (c.servicos.length > 0) {
+        setTransferServicoId(c.servicos[0].id);
+        setReclassServicoId(c.servicos[0].id);
+      }
+      if (c.prioridades.length > 0) setReclassPrioridadeId(c.prioridades[0].id);
     });
     carregarDados();
     const id = setInterval(carregarDados, 15000);
@@ -224,10 +235,30 @@ export function AtendimentoPage({ user }: { user: User }) {
       await api.transferir(atual.id, transferServicoId);
       setAtual(null);
       setShowTransfer(false);
+      setShowReclassificar(false);
       showNotice(`Senha ${senhaAtual} transferida com sucesso.`, 'success');
       await carregarDados();
     } catch (err) {
       showNotice(err instanceof Error ? err.message : 'Erro ao transferir senha', 'warning');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function reclassificar() {
+    if (!atual || (!reclassServicoId && !reclassPrioridadeId)) return;
+    const senhaAtual = atual.senha;
+    setLoading(true);
+    setMsg('');
+    requestSeqRef.current++;
+    try {
+      const updated = await api.reclassificar(atual.id, reclassServicoId, reclassPrioridadeId);
+      setAtual(updated);
+      setShowReclassificar(false);
+      showNotice(`Senha ${senhaAtual} reclassificada com sucesso.`, 'success');
+      await carregarDados();
+    } catch (err) {
+      showNotice(err instanceof Error ? err.message : 'Erro ao reclassificar senha', 'warning');
     } finally {
       setLoading(false);
     }
@@ -429,7 +460,23 @@ export function AtendimentoPage({ user }: { user: User }) {
                 </>
               )}
               <button
-                onClick={() => setShowTransfer((v) => !v)}
+                onClick={() => {
+                  setShowReclassificar((v) => !v);
+                  setShowTransfer(false);
+                  if (atual) {
+                    setReclassServicoId(atual.servico_id);
+                  }
+                }}
+                disabled={loading}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium hover:bg-slate-50 disabled:opacity-50"
+              >
+                <SlidersHorizontal className="h-4 w-4" /> Reclassificar
+              </button>
+              <button
+                onClick={() => {
+                  setShowTransfer((v) => !v);
+                  setShowReclassificar(false);
+                }}
                 disabled={loading}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium hover:bg-slate-50 disabled:opacity-50"
               >
@@ -453,6 +500,37 @@ export function AtendimentoPage({ user }: { user: User }) {
               )}
             </div>
           </div>
+
+          {showReclassificar && (
+            <div className="flex flex-wrap items-center gap-3 rounded-xl bg-indigo-50/60 p-3 border border-indigo-200">
+              <span className="text-xs font-semibold text-indigo-800">Reclassificar na mesa:</span>
+              <select
+                value={reclassServicoId}
+                onChange={(e) => setReclassServicoId(Number(e.target.value))}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm"
+              >
+                {servicos.map((s) => (
+                  <option key={s.id} value={s.id}>{s.nome} ({s.sigla})</option>
+                ))}
+              </select>
+              <select
+                value={reclassPrioridadeId}
+                onChange={(e) => setReclassPrioridadeId(Number(e.target.value))}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm"
+              >
+                {prioridades.map((p) => (
+                  <option key={p.id} value={p.id}>{p.nome}</option>
+                ))}
+              </select>
+              <button
+                onClick={reclassificar}
+                disabled={loading}
+                className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
+              >
+                Confirmar Reclassificação
+              </button>
+            </div>
+          )}
 
           {showTransfer && (
             <div className="flex flex-wrap items-center gap-3 rounded-xl bg-slate-50 p-3 border border-slate-200">
