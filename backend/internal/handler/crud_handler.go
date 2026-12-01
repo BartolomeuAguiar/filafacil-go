@@ -1,0 +1,291 @@
+package handler
+
+import (
+	"encoding/json"
+	"net/http"
+	"strconv"
+
+	"github.com/BartolomeuAguiar/filafacil-go/backend/internal/domain"
+	"github.com/BartolomeuAguiar/filafacil-go/backend/internal/middleware"
+	"github.com/go-chi/chi/v5"
+	"golang.org/x/crypto/bcrypt"
+)
+
+// --- Unidades ---
+
+func (h *APIHandler) CrudListUnidades(w http.ResponseWriter, r *http.Request) {
+	rows, err := h.pool.Query(r.Context(), `SELECT id, nome, codigo, ativo FROM unidades ORDER BY nome`)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	defer rows.Close()
+	items := []domain.Unidade{}
+	for rows.Next() {
+		var u domain.Unidade
+		_ = rows.Scan(&u.ID, &u.Nome, &u.Codigo, &u.Ativo)
+		items = append(items, u)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *APIHandler) CrudCreateUnidade(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Nome   string `json:"nome"`
+		Codigo string `json:"codigo"`
+		Ativo  bool   `json:"ativo"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Nome == "" || body.Codigo == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "nome e código são obrigatórios"})
+		return
+	}
+	var u domain.Unidade
+	err := h.pool.QueryRow(r.Context(),
+		`INSERT INTO unidades (nome, codigo, ativo) VALUES ($1, $2, $3) RETURNING id, nome, codigo, ativo`,
+		body.Nome, body.Codigo, body.Ativo,
+	).Scan(&u.ID, &u.Nome, &u.Codigo, &u.Ativo)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusCreated, u)
+}
+
+func (h *APIHandler) CrudDeleteUnidade(w http.ResponseWriter, r *http.Request) {
+	id, _ := strconv.Atoi(chi.URLParam(r, "id"))
+	if _, err := h.pool.Exec(r.Context(), `DELETE FROM unidades WHERE id = $1`, id); err != nil {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "unidade possui vínculos ativos e não pode ser excluída"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+}
+
+// --- Setores ---
+
+func (h *APIHandler) CrudListSetores(w http.ResponseWriter, r *http.Request) {
+	rows, err := h.pool.Query(r.Context(), `SELECT id, unidade_id, nome, ativo FROM setores ORDER BY nome`)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	defer rows.Close()
+	items := []domain.Setor{}
+	for rows.Next() {
+		var s domain.Setor
+		_ = rows.Scan(&s.ID, &s.UnidadeID, &s.Nome, &s.Ativo)
+		items = append(items, s)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *APIHandler) CrudCreateSetor(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		UnidadeID int    `json:"unidade_id"`
+		Nome      string `json:"nome"`
+		Ativo     bool   `json:"ativo"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Nome == "" || body.UnidadeID == 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unidade_id e nome são obrigatórios"})
+		return
+	}
+	var s domain.Setor
+	err := h.pool.QueryRow(r.Context(),
+		`INSERT INTO setores (unidade_id, nome, ativo) VALUES ($1, $2, $3) RETURNING id, unidade_id, nome, ativo`,
+		body.UnidadeID, body.Nome, body.Ativo,
+	).Scan(&s.ID, &s.UnidadeID, &s.Nome, &s.Ativo)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusCreated, s)
+}
+
+func (h *APIHandler) CrudDeleteSetor(w http.ResponseWriter, r *http.Request) {
+	id, _ := strconv.Atoi(chi.URLParam(r, "id"))
+	if _, err := h.pool.Exec(r.Context(), `DELETE FROM setores WHERE id = $1`, id); err != nil {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "setor possui vínculos ativos"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+}
+
+// --- Serviços ---
+
+func (h *APIHandler) CrudListServicos(w http.ResponseWriter, r *http.Request) {
+	rows, err := h.pool.Query(r.Context(), `SELECT id, setor_id, nome, sigla, descricao, ativo FROM servicos ORDER BY nome`)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	defer rows.Close()
+	items := []domain.Servico{}
+	for rows.Next() {
+		var sv domain.Servico
+		_ = rows.Scan(&sv.ID, &sv.SetorID, &sv.Nome, &sv.Sigla, &sv.Descricao, &sv.Ativo)
+		items = append(items, sv)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *APIHandler) CrudCreateServico(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		SetorID   *int   `json:"setor_id"`
+		Nome      string `json:"nome"`
+		Sigla     string `json:"sigla"`
+		Descricao string `json:"descricao"`
+		Ativo     bool   `json:"ativo"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Nome == "" || body.Sigla == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "nome e sigla são obrigatórios"})
+		return
+	}
+	var sv domain.Servico
+	err := h.pool.QueryRow(r.Context(),
+		`INSERT INTO servicos (setor_id, nome, sigla, descricao, ativo) VALUES ($1, $2, $3, $4, $5)
+		 RETURNING id, setor_id, nome, sigla, descricao, ativo`,
+		body.SetorID, body.Nome, body.Sigla, body.Descricao, body.Ativo,
+	).Scan(&sv.ID, &sv.SetorID, &sv.Nome, &sv.Sigla, &sv.Descricao, &sv.Ativo)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusCreated, sv)
+}
+
+func (h *APIHandler) CrudDeleteServico(w http.ResponseWriter, r *http.Request) {
+	id, _ := strconv.Atoi(chi.URLParam(r, "id"))
+	if _, err := h.pool.Exec(r.Context(), `DELETE FROM servicos WHERE id = $1`, id); err != nil {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "serviço possui atendimentos vinculados"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+}
+
+// --- Prioridades ---
+
+func (h *APIHandler) CrudListPrioridades(w http.ResponseWriter, r *http.Request) {
+	rows, err := h.pool.Query(r.Context(), `SELECT id, nome, peso, fator_envelhecimento, cor_hex, ativo FROM prioridades ORDER BY peso DESC, nome`)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	defer rows.Close()
+	items := []domain.Prioridade{}
+	for rows.Next() {
+		var p domain.Prioridade
+		_ = rows.Scan(&p.ID, &p.Nome, &p.Peso, &p.FatorEnvelhecimento, &p.CorHex, &p.Ativo)
+		items = append(items, p)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *APIHandler) CrudCreatePrioridade(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Nome                string `json:"nome"`
+		Peso                int    `json:"peso"`
+		FatorEnvelhecimento int    `json:"fator_envelhecimento"`
+		CorHex              string `json:"cor_hex"`
+		Ativo               bool   `json:"ativo"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Nome == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "nome é obrigatório"})
+		return
+	}
+	if body.CorHex == "" {
+		body.CorHex = "#2563EB"
+	}
+	var p domain.Prioridade
+	err := h.pool.QueryRow(r.Context(),
+		`INSERT INTO prioridades (nome, peso, fator_envelhecimento, cor_hex, ativo) VALUES ($1, $2, $3, $4, $5)
+		 RETURNING id, nome, peso, fator_envelhecimento, cor_hex, ativo`,
+		body.Nome, body.Peso, body.FatorEnvelhecimento, body.CorHex, body.Ativo,
+	).Scan(&p.ID, &p.Nome, &p.Peso, &p.FatorEnvelhecimento, &p.CorHex, &p.Ativo)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusCreated, p)
+}
+
+func (h *APIHandler) CrudDeletePrioridade(w http.ResponseWriter, r *http.Request) {
+	id, _ := strconv.Atoi(chi.URLParam(r, "id"))
+	if _, err := h.pool.Exec(r.Context(), `DELETE FROM prioridades WHERE id = $1`, id); err != nil {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "prioridade possui atendimentos vinculados"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+}
+
+// --- Usuários e Roles ---
+
+func (h *APIHandler) CrudListRoles(w http.ResponseWriter, r *http.Request) {
+	rows, err := h.pool.Query(r.Context(), `SELECT id, nome, descricao FROM roles ORDER BY nome`)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	defer rows.Close()
+	items := []domain.Role{}
+	for rows.Next() {
+		var rl domain.Role
+		_ = rows.Scan(&rl.ID, &rl.Nome, &rl.Descricao)
+		items = append(items, rl)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *APIHandler) CrudListUsers(w http.ResponseWriter, r *http.Request) {
+	rows, err := h.pool.Query(r.Context(),
+		`SELECT u.id, u.username, u.nome_completo, u.nome_atendimento, u.email, u.role_id, COALESCE(r.nome, ''), u.unidade_id, u.is_superuser, u.ativo, u.ultimo_numero_local
+		 FROM users u LEFT JOIN roles r ON r.id = u.role_id ORDER BY u.username`,
+	)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	defer rows.Close()
+	items := []domain.User{}
+	for rows.Next() {
+		var u domain.User
+		_ = rows.Scan(&u.ID, &u.Username, &u.NomeCompleto, &u.NomeAtendimento, &u.Email, &u.RoleID, &u.RoleNome, &u.UnidadeID, &u.IsSuperuser, &u.Ativo, &u.UltimoNumeroLocal)
+		items = append(items, u)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *APIHandler) CrudCreateUser(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Username        string `json:"username"`
+		Password        string `json:"password"`
+		NomeCompleto    string `json:"nome_completo"`
+		NomeAtendimento string `json:"nome_atendimento"`
+		Email           string `json:"email"`
+		RoleID          *int   `json:"role_id"`
+		UnidadeID       *int   `json:"unidade_id"`
+		IsSuperuser     bool   `json:"is_superuser"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Username == "" || body.Password == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "username e password são obrigatórios"})
+		return
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(body.Password), bcrypt.DefaultCost)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "erro ao gerar hash"})
+		return
+	}
+	var u domain.User
+	err = h.pool.QueryRow(r.Context(),
+		`INSERT INTO users (username, password_hash, nome_completo, nome_atendimento, email, role_id, unidade_id, is_superuser, ativo)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, true)
+		 RETURNING id, username, nome_completo, nome_atendimento, email, role_id, unidade_id, is_superuser, ativo`,
+		body.Username, string(hash), body.NomeCompleto, body.NomeAtendimento, body.Email, body.RoleID, body.UnidadeID, body.IsSuperuser,
+	).Scan(&u.ID, &u.Username, &u.NomeCompleto, &u.NomeAtendimento, &u.Email, &u.RoleID, &u.UnidadeID, &u.IsSuperuser, &u.Ativo)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	if actor := middleware.CurrentUser(r); actor != nil {
+		_ = h.audit.Log(r.Context(), &actor.ID, actor.Username, "CREATE", "User", strconv.Itoa(u.ID), map[string]string{"username": u.Username})
+	}
+	writeJSON(w, http.StatusCreated, u)
+}

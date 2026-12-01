@@ -71,10 +71,41 @@ func main() {
 		r.Use(middleware.AuthRequired(authSvc))
 
 		r.Get("/api/v1/auth/me", h.Me)
+		r.With(middleware.RequirePermission("dashboard", "visualizar")).Get("/api/v1/dashboard/stats", h.DashboardStats)
+
+		// Triagem
 		r.With(middleware.RequirePermission("triagem", "criar")).Post("/api/v1/triagem/emitir", h.EmitTicket)
+
+		// Atendimento
 		r.With(middleware.RequirePermission("atendimento", "visualizar")).Get("/api/v1/atendimento/fila", h.ListWaiting)
+		r.With(middleware.RequirePermission("atendimento", "visualizar")).Get("/api/v1/atendimento/historico", h.OperatorHistory)
 		r.With(middleware.RequirePermission("atendimento", "editar")).Post("/api/v1/atendimento/chamar-proximo", h.CallNext)
+		r.With(middleware.RequirePermission("atendimento", "editar")).Post("/api/v1/atendimento/{id}/chamar", h.CallSpecific)
+		r.With(middleware.RequirePermission("atendimento", "editar")).Post("/api/v1/atendimento/{id}/transferir", h.TransferTicket)
+		r.With(middleware.RequirePermission("atendimento", "editar")).Post("/api/v1/atendimento/{id}/desfazer", h.UndoTicket)
 		r.With(middleware.RequirePermission("atendimento", "editar")).Patch("/api/v1/atendimento/{id}/status", h.UpdateTicketStatus)
+
+		// CRUDs Estrutura & Cadastros
+		r.With(middleware.RequirePermission("estrutura", "visualizar")).Get("/api/v1/crud/unidades", h.CrudListUnidades)
+		r.With(middleware.RequirePermission("estrutura", "criar")).Post("/api/v1/crud/unidades", h.CrudCreateUnidade)
+		r.With(middleware.RequirePermission("estrutura", "excluir")).Delete("/api/v1/crud/unidades/{id}", h.CrudDeleteUnidade)
+
+		r.With(middleware.RequirePermission("estrutura", "visualizar")).Get("/api/v1/crud/setores", h.CrudListSetores)
+		r.With(middleware.RequirePermission("estrutura", "criar")).Post("/api/v1/crud/setores", h.CrudCreateSetor)
+		r.With(middleware.RequirePermission("estrutura", "excluir")).Delete("/api/v1/crud/setores/{id}", h.CrudDeleteSetor)
+
+		r.With(middleware.RequirePermission("estrutura", "visualizar")).Get("/api/v1/crud/servicos", h.CrudListServicos)
+		r.With(middleware.RequirePermission("estrutura", "criar")).Post("/api/v1/crud/servicos", h.CrudCreateServico)
+		r.With(middleware.RequirePermission("estrutura", "excluir")).Delete("/api/v1/crud/servicos/{id}", h.CrudDeleteServico)
+
+		r.With(middleware.RequirePermission("estrutura", "visualizar")).Get("/api/v1/crud/prioridades", h.CrudListPrioridades)
+		r.With(middleware.RequirePermission("estrutura", "criar")).Post("/api/v1/crud/prioridades", h.CrudCreatePrioridade)
+		r.With(middleware.RequirePermission("estrutura", "excluir")).Delete("/api/v1/crud/prioridades/{id}", h.CrudDeletePrioridade)
+
+		// CRUD Usuários & Perfis
+		r.With(middleware.RequirePermission("usuarios", "visualizar")).Get("/api/v1/crud/roles", h.CrudListRoles)
+		r.With(middleware.RequirePermission("usuarios", "visualizar")).Get("/api/v1/crud/usuarios", h.CrudListUsers)
+		r.With(middleware.RequirePermission("usuarios", "criar")).Post("/api/v1/crud/usuarios", h.CrudCreateUser)
 	})
 
 	srv := &http.Server{

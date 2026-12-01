@@ -107,6 +107,35 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+export interface ServiceStat {
+  servico_nome: string;
+  sigla: string;
+  total: number;
+}
+
+export interface DashboardStats {
+  total_hoje: number;
+  aguardando: number;
+  em_atendimento: number;
+  encerradas: number;
+  nao_compareceu: number;
+  tempo_medio_espera_min: number;
+  por_servico: ServiceStat[];
+}
+
+export interface Setor {
+  id: number;
+  unidade_id: number;
+  nome: string;
+  ativo: boolean;
+}
+
+export interface Role {
+  id: number;
+  nome: string;
+  descricao: string;
+}
+
 export const api = {
   login: (username: string, password: string) =>
     request<{ token: string; user: User }>('/api/v1/auth/login', {
@@ -114,6 +143,8 @@ export const api = {
       body: JSON.stringify({ username, password }),
     }),
   me: () => request<User>('/api/v1/auth/me'),
+  dashboardStats: (unidade_id = 0) =>
+    request<DashboardStats>(`/api/v1/dashboard/stats?unidade_id=${unidade_id}`),
   catalogos: () => request<Catalogos>('/api/v1/catalogos'),
   emitirSenha: (unidade_id: number, servico_id: number, prioridade_id: number) =>
     request<Atendimento>('/api/v1/triagem/emitir', {
@@ -122,11 +153,25 @@ export const api = {
     }),
   filaEspera: (unidade_id?: number) =>
     request<{ items: Atendimento[] }>(`/api/v1/atendimento/fila${unidade_id ? `?unidade_id=${unidade_id}` : ''}`),
+  historicoOperador: () =>
+    request<{ items: Atendimento[] }>('/api/v1/atendimento/historico'),
   chamarProximo: (payload: { unidade_id?: number; tipo_local_id?: number; numero_local?: string }) =>
     request<Atendimento & { empty?: boolean; message?: string }>('/api/v1/atendimento/chamar-proximo', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  chamarEspecifico: (id: number, payload: { tipo_local_id?: number; numero_local?: string }) =>
+    request<Atendimento>(`/api/v1/atendimento/${id}/chamar`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  transferir: (id: number, servico_id: number, prioridade_id = 0) =>
+    request<Atendimento>(`/api/v1/atendimento/${id}/transferir`, {
+      method: 'POST',
+      body: JSON.stringify({ servico_id, prioridade_id }),
+    }),
+  desfazer: (id: number) =>
+    request<Atendimento>(`/api/v1/atendimento/${id}/desfazer`, { method: 'POST' }),
   atualizarStatus: (id: number, status: string) =>
     request<Atendimento>(`/api/v1/atendimento/${id}/status`, {
       method: 'PATCH',
@@ -134,4 +179,31 @@ export const api = {
     }),
   painelSnapshot: (unidade_id = 0) =>
     request<PainelEvent>(`/api/v1/painel/snapshot?unidade_id=${unidade_id}`),
+
+  crud: {
+    listUnidades: () => request<{ items: (Unidade & { ativo: boolean })[] }>('/api/v1/crud/unidades'),
+    createUnidade: (data: { nome: string; codigo: string; ativo: boolean }) =>
+      request<Unidade>('/api/v1/crud/unidades', { method: 'POST', body: JSON.stringify(data) }),
+    deleteUnidade: (id: number) => request<{ status: string }>(`/api/v1/crud/unidades/${id}`, { method: 'DELETE' }),
+
+    listSetores: () => request<{ items: Setor[] }>('/api/v1/crud/setores'),
+    createSetor: (data: { unidade_id: number; nome: string; ativo: boolean }) =>
+      request<Setor>('/api/v1/crud/setores', { method: 'POST', body: JSON.stringify(data) }),
+    deleteSetor: (id: number) => request<{ status: string }>(`/api/v1/crud/setores/${id}`, { method: 'DELETE' }),
+
+    listServicos: () => request<{ items: (Servico & { setor_id?: number; ativo: boolean })[] }>('/api/v1/crud/servicos'),
+    createServico: (data: { setor_id?: number; nome: string; sigla: string; descricao: string; ativo: boolean }) =>
+      request<Servico>('/api/v1/crud/servicos', { method: 'POST', body: JSON.stringify(data) }),
+    deleteServico: (id: number) => request<{ status: string }>(`/api/v1/crud/servicos/${id}`, { method: 'DELETE' }),
+
+    listPrioridades: () => request<{ items: (Prioridade & { fator_envelhecimento: number; ativo: boolean })[] }>('/api/v1/crud/prioridades'),
+    createPrioridade: (data: { nome: string; peso: number; fator_envelhecimento: number; cor_hex: string; ativo: boolean }) =>
+      request<Prioridade>('/api/v1/crud/prioridades', { method: 'POST', body: JSON.stringify(data) }),
+    deletePrioridade: (id: number) => request<{ status: string }>(`/api/v1/crud/prioridades/${id}`, { method: 'DELETE' }),
+
+    listRoles: () => request<{ items: Role[] }>('/api/v1/crud/roles'),
+    listUsers: () => request<{ items: User[] }>('/api/v1/crud/usuarios'),
+    createUser: (data: { username: string; password: string; nome_completo: string; nome_atendimento: string; email: string; role_id?: number; unidade_id?: number; is_superuser: boolean }) =>
+      request<User>('/api/v1/crud/usuarios', { method: 'POST', body: JSON.stringify(data) }),
+  },
 };

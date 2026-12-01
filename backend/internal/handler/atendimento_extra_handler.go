@@ -1,0 +1,98 @@
+package handler
+
+import (
+	"encoding/json"
+	"net/http"
+	"strconv"
+
+	"github.com/BartolomeuAguiar/filafacil-go/backend/internal/domain"
+	"github.com/BartolomeuAguiar/filafacil-go/backend/internal/middleware"
+	"github.com/go-chi/chi/v5"
+)
+
+func (h *APIHandler) CallSpecific(w http.ResponseWriter, r *http.Request) {
+	u := middleware.CurrentUser(r)
+	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "id inválido"})
+		return
+	}
+	var body struct {
+		TipoLocalID *int   `json:"tipo_local_id"`
+		NumeroLocal string `json:"numero_local"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	if body.NumeroLocal == "" {
+		body.NumeroLocal = u.UltimoNumeroLocal
+	}
+	ticket, err := h.queue.CallSpecific(r.Context(), id, u.ID, body.TipoLocalID, body.NumeroLocal)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	snap, _ := h.queue.GetPainelSnapshot(r.Context(), ticket.UnidadeID)
+	ev := domain.PainelEvent{Type: "chamada", Current: ticket}
+	if snap != nil {
+		ev.History = snap.History
+	}
+	h.hub.Broadcast(ev)
+	writeJSON(w, http.StatusOK, ticket)
+}
+
+func (h *APIHandler) TransferTicket(w http.ResponseWriter, r *http.Request) {
+	u := middleware.CurrentUser(r)
+	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "id inválido"})
+		return
+	}
+	var body struct {
+		ServicoID    int `json:"servico_id"`
+		PrioridadeID int `json:"prioridade_id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.ServicoID == 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "servico_id é obrigatório"})
+		return
+	}
+	ticket, err := h.queue.TransferTicket(r.Context(), id, body.ServicoID, body.PrioridadeID, u.ID)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, ticket)
+}
+
+func (h *APIHandler) UndoTicket(w http.ResponseWriter, r *http.Request) {
+	u := middleware.CurrentUser(r)
+	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "id inválido"})
+		return
+	}
+	ticket, err := h.queue.UndoTicket(r.Context(), id, u.ID)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, ticket)
+}
+
+func (h *APIHandler) OperatorHistory(w http.ResponseWriter, r *http.Request) {
+	u := middleware.CurrentUser(r)
+	items, err := h.queue.ListOperatorHistory(r.Context(), u.ID, 20)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *APIHandler) DashboardStats(w http.ResponseWriter, r *http.Request) {
+	unidadeID, _ := strconv.Atoi(r.URL.Query().Get("unidade_id"))
+	stats, err := h.queue.GetDashboardStats(r.Context(), unidadeID)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, stats)
+}

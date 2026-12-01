@@ -108,7 +108,24 @@ type Atendimento struct {
 }
 
 type PainelEvent struct {
-	Type    string       `json:"type"` // "chamada", "snapshot"
-	Current *Atendimento `json:"current,omitempty"`
+	Type    string        `json:"type"` // "chamada", "snapshot"
+	Current *Atendimento  `json:"current,omitempty"`
 	History []Atendimento `json:"history,omitempty"`
 }
+
+type ServiceStat struct {
+	ServicoNome string `json:"servico_nome"`
+	Sigla       string `json:"sigla"`
+	Total       int    `json:"total"`
+}
+
+type DashboardStats struct {
+	TotalHoje       int           `json:"total_hoje"`
+	Aguardando      int           `json:"aguardando"`
+	EmAtendimento   int           `json:"em_atendimento"`
+	Encerradas      int           `json:"encerradas"`
+	NaoCompareceu   int           `json:"nao_compareceu"`
+	TempoMedioEsperaMin float64   `json:"tempo_medio_espera_min"`
+	PorServico      []ServiceStat `json:"por_servico"`
+}
+
