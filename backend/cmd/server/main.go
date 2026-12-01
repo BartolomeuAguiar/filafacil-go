@@ -22,6 +22,10 @@ import (
 
 func main() {
 	cfg := config.Load()
+	if err := cfg.Validate(); err != nil {
+		log.Fatalf("configuração inválida: %v", err)
+	}
+
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 
@@ -40,10 +44,14 @@ func main() {
 		}
 	}
 
+	workerCtx, workerCancel := context.WithCancel(context.Background())
+	defer workerCancel()
+	service.StartCleanupWorker(workerCtx, pool, 30*time.Minute)
+
 	authSvc := service.NewAuthService(pool, cfg.JWTSecret)
 	queueSvc := service.NewQueueService(pool, cfg.JWTSecret)
 	auditSvc := service.NewAuditService(pool)
-	hub := ws.NewHub(cfg.RedisURL)
+	hub := ws.NewHub(cfg.RedisURL, cfg.CORSOrigins, cfg.AppEnv)
 	h := handler.NewAPIHandler(pool, authSvc, queueSvc, auditSvc, hub)
 
 	r := chi.NewRouter()
@@ -60,13 +68,15 @@ func main() {
 	}))
 
 	// Rotas públicas
+	publicLimit := middleware.RateLimit(30, time.Minute)
 	r.Get("/api/v1/health", h.Health)
-	r.Post("/api/v1/auth/login", h.Login)
+	r.Get("/api/v1/versao", h.GetVersionAndChangelog)
+	r.With(publicLimit).Post("/api/v1/auth/login", h.Login)
 	r.Get("/api/v1/catalogos", h.ListCatalogos)
 	r.Get("/api/v1/painel/snapshot", h.PainelSnapshot)
 	r.Get("/ws/painel", h.PainelWS)
-	r.Get("/api/v1/validacao/{codigo}", h.ValidarSenha)
-	r.Post("/api/v1/agendamentos/publico", h.CriarAgendamentoPublico)
+	r.With(publicLimit).Get("/api/v1/validacao/{codigo}", h.ValidarSenha)
+	r.With(publicLimit).Post("/api/v1/agendamentos/publico", h.CriarAgendamentoPublico)
 	r.Post("/api/v1/agendamentos/{id}/csat", h.AvaliarCSAT)
 
 	// Rotas autenticadas (JWT + RBAC)

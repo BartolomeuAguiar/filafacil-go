@@ -8,6 +8,7 @@ interface Props {
 export function LoginPage({ onSuccess }: Props) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [method, setMethod] = useState<'local' | 'ad'>('local');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -16,7 +17,7 @@ export function LoginPage({ onSuccess }: Props) {
     setError('');
     setLoading(true);
     try {
-      const res = await api.login(username, password);
+      const res = await api.login(username, password, method);
       setToken(res.token);
       onSuccess(res.user);
     } catch (err) {
@@ -42,13 +43,40 @@ export function LoginPage({ onSuccess }: Props) {
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
+            <label className="mb-1 block text-sm font-medium text-slate-700">Método de Autenticação</label>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setMethod('local')}
+                className={`rounded-lg border py-2 text-xs font-semibold transition ${
+                  method === 'local'
+                    ? 'border-blue-600 bg-blue-50 text-blue-700'
+                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                Conta Local
+              </button>
+              <button
+                type="button"
+                onClick={() => setMethod('ad')}
+                className={`rounded-lg border py-2 text-xs font-semibold transition ${
+                  method === 'ad'
+                    ? 'border-blue-600 bg-blue-50 text-blue-700'
+                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                Active Directory (LDAP)
+              </button>
+            </div>
+          </div>
+          <div>
             <label className="mb-1 block text-sm font-medium text-slate-700">Usuário</label>
             <input
               type="text"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
-              placeholder="admin"
+              placeholder={method === 'ad' ? 'usuario.dominio' : 'admin'}
               required
             />
           </div>

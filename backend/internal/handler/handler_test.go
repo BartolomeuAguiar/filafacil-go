@@ -1,0 +1,103 @@
+package handler
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/BartolomeuAguiar/filafacil-go/backend/internal/domain"
+	"github.com/BartolomeuAguiar/filafacil-go/backend/internal/middleware"
+	"github.com/BartolomeuAguiar/filafacil-go/backend/internal/service"
+)
+
+func TestSanitizeCSVCell(t *testing.T) {
+	cases := []struct {
+		in, want string
+	}{
+		{"=CMD()", "'=CMD()"},
+		{"+1+1", "'+1+1"},
+		{"-2+3", "'-2+3"},
+		{"@SUM(A1)", "'@SUM(A1)"},
+		{"AG001", "AG001"},
+		{"", ""},
+	}
+	for _, tc := range cases {
+		if got := SanitizeCSVCell(tc.in); got != tc.want {
+			t.Fatalf("SanitizeCSVCell(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestRBACMiddleware(t *testing.T) {
+	okHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+
+	// Sem usuário -> 401
+	req := httptest.NewRequest(http.MethodGet, "/test", nil)
+	rr := httptest.NewRecorder()
+	middleware.RequirePermission("relatorios", "visualizar")(okHandler).ServeHTTP(rr, req)
+	if rr.Code != http.StatusUnauthorized {
+		t.Fatalf("esperado 401, obtido %d", rr.Code)
+	}
+
+	// Usuário sem permissão -> 403
+	userNoPerm := &domain.User{
+		ID:          2,
+		Username:    "triador",
+		IsSuperuser: false,
+		Permissions: []domain.ModulePermission{{Modulo: "triagem", PodeVisualizar: true}},
+	}
+	req2 := httptest.NewRequest(http.MethodGet, "/test", nil).WithContext(context.WithValue(context.Background(), middleware.UserCtxKey, userNoPerm))
+	rr2 := httptest.NewRecorder()
+	middleware.RequirePermission("relatorios", "visualizar")(okHandler).ServeHTTP(rr2, req2)
+	if rr2.Code != http.StatusForbidden {
+		t.Fatalf("esperado 403, obtido %d", rr2.Code)
+	}
+
+	// Superuser -> 200
+	admin := &domain.User{ID: 1, Username: "admin", IsSuperuser: true}
+	req3 := httptest.NewRequest(http.MethodGet, "/test", nil).WithContext(context.WithValue(context.Background(), middleware.UserCtxKey, admin))
+	rr3 := httptest.NewRecorder()
+	middleware.RequirePermission("relatorios", "visualizar")(okHandler).ServeHTTP(rr3, req3)
+	if rr3.Code != http.StatusOK {
+		t.Fatalf("esperado 200, obtido %d", rr3.Code)
+	}
+}
+
+func TestRateLimitMiddleware(t *testing.T) {
+	rl := middleware.RateLimit(2, time.Minute)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	for i := 0; i < 2; i++ {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.RemoteAddr = "127.0.0.1:12345"
+		rr := httptest.NewRecorder()
+		rl.ServeHTTP(rr, req)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("req %d esperado 200, obtido %d", i+1, rr.Code)
+		}
+	}
+	req3 := httptest.NewRequest(http.MethodGet, "/", nil)
+	req3.RemoteAddr = "127.0.0.1:12345"
+	rr3 := httptest.NewRecorder()
+	rl.ServeHTTP(rr3, req3)
+	if rr3.Code != http.StatusTooManyRequests {
+		t.Fatalf("req 3 esperado 429, obtido %d", rr3.Code)
+	}
+}
+
+func TestAuthRequiredMissingToken(t *testing.T) {
+	authSvc := service.NewAuthService(nil, "secret")
+	h := middleware.AuthRequired(authSvc)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusUnauthorized {
+		t.Fatalf("esperado 401, obtido %d", rr.Code)
+	}
+}

@@ -16,14 +16,18 @@ import (
 const redisChannel = "filafacil:painel:events"
 
 type Hub struct {
-	mu      sync.RWMutex
-	clients map[*websocket.Conn]struct{}
-	rdb     *redis.Client
+	mu             sync.RWMutex
+	clients        map[*websocket.Conn]struct{}
+	rdb            *redis.Client
+	originPatterns []string
+	insecure       bool
 }
 
-func NewHub(redisURL string) *Hub {
+func NewHub(redisURL string, corsOrigins []string, appEnv string) *Hub {
 	h := &Hub{
-		clients: make(map[*websocket.Conn]struct{}),
+		clients:        make(map[*websocket.Conn]struct{}),
+		originPatterns: corsOrigins,
+		insecure:       appEnv != "production",
 	}
 	if opt, err := redis.ParseURL(redisURL); err == nil {
 		rdb := redis.NewClient(opt)
@@ -92,7 +96,8 @@ func (h *Hub) removeClient(c *websocket.Conn) {
 
 func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request, initial *domain.PainelEvent) {
 	c, err := websocket.Accept(w, r, &websocket.AcceptOptions{
-		InsecureSkipVerify: true,
+		InsecureSkipVerify: h.insecure,
+		OriginPatterns:     h.originPatterns,
 	})
 	if err != nil {
 		log.Printf("ws accept error: %v", err)

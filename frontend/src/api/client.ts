@@ -100,6 +100,10 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   }
 
   const res = await fetch(path, { ...options, headers });
+  if (res.status === 401 && !path.includes('/auth/login')) {
+    setToken(null);
+    window.dispatchEvent(new Event('filafacil:unauthorized'));
+  }
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
     throw new Error(body.error || `Erro HTTP ${res.status}`);
@@ -137,12 +141,13 @@ export interface Role {
 }
 
 export const api = {
-  login: (username: string, password: string) =>
+  login: (username: string, password: string, method: 'local' | 'ad' = 'local') =>
     request<{ token: string; user: User }>('/api/v1/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ username, password }),
+      body: JSON.stringify({ username, password, method }),
     }),
   me: () => request<User>('/api/v1/auth/me'),
+  versao: () => request<{ version: { version: string; codename: string; release_date: string }; changelog: { version: string; date: string; title: string; changes: string[] }[] }>('/api/v1/versao'),
   dashboardStats: (unidade_id = 0) =>
     request<DashboardStats>(`/api/v1/dashboard/stats?unidade_id=${unidade_id}`),
   catalogos: () => request<Catalogos>('/api/v1/catalogos'),
@@ -151,6 +156,8 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ unidade_id, servico_id, prioridade_id }),
     }),
+  triagemCupom: (id: number) =>
+    request<{ ticket: Atendimento; texto: string; escpos_base64: string }>(`/api/v1/triagem/${id}/cupom`),
   filaEspera: (unidade_id?: number) =>
     request<{ items: Atendimento[] }>(`/api/v1/atendimento/fila${unidade_id ? `?unidade_id=${unidade_id}` : ''}`),
   historicoOperador: () =>

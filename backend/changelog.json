@@ -1,0 +1,15 @@
+[
+  {
+    "version": "2.0.0",
+    "date": "2026-12-01",
+    "title": "Reescrita em Go 1.24 + React/TypeScript + Hardening",
+    "changes": [
+      "Backend API-first em Go 1.24 com PostgreSQL 16 (SELECT ... FOR UPDATE) e Redis Pub/Sub",
+      "Frontend SPA em React 19 + TypeScript + Tailwind CSS (porta 8092)",
+      "Login com escolha de método (Local ou Active Directory / LDAP)",
+      "Painel TV em tempo real via WebSocket + Web Speech API (TTS)",
+      "Impressão térmica ESC/POS, Relatórios CSV anti-injection, Agendamentos/CSAT e Validação Antifraude",
+      "Worker automático de limpeza de senhas zumbis, Rate Limiting e retenção das 2 últimas builds Docker"
+    ]
+  }
+]

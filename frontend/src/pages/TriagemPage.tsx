@@ -7,6 +7,7 @@ export function TriagemPage() {
   const [unidadeId, setUnidadeId] = useState<number>(1);
   const [prioridadeId, setPrioridadeId] = useState<number>(1);
   const [lastTicket, setLastTicket] = useState<Atendimento | null>(null);
+  const [cupomTexto, setCupomTexto] = useState<string>('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -24,9 +25,12 @@ export function TriagemPage() {
   async function emitir(servicoId: number) {
     setLoading(true);
     setError('');
+    setCupomTexto('');
     try {
       const ticket = await api.emitirSenha(unidadeId, servicoId, prioridadeId);
       setLastTicket(ticket);
+      const cupom = await api.triagemCupom(ticket.id);
+      setCupomTexto(cupom.texto);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro ao emitir senha');
     } finally {
@@ -94,7 +98,7 @@ export function TriagemPage() {
       </div>
 
       {lastTicket && (
-        <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-6">
+        <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-6 space-y-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
               <Ticket className="h-8 w-8 text-emerald-600" />
@@ -113,6 +117,11 @@ export function TriagemPage() {
               <Printer className="h-4 w-4" /> Imprimir
             </button>
           </div>
+          {cupomTexto && (
+            <pre className="rounded-xl border border-emerald-200 bg-white p-4 font-mono text-xs text-slate-800 whitespace-pre-wrap">
+              {cupomTexto}
+            </pre>
+          )}
         </div>
       )}
     </div>

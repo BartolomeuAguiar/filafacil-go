@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -14,6 +15,21 @@ import (
 	"github.com/BartolomeuAguiar/filafacil-go/backend/internal/service"
 	"github.com/go-chi/chi/v5"
 )
+
+func (h *APIHandler) GetVersionAndChangelog(w http.ResponseWriter, r *http.Request) {
+	versionRaw, err := os.ReadFile("version.json")
+	if err != nil {
+		versionRaw = []byte(`{"version":"2.0.0","codename":"Go + React/TS"}`)
+	}
+	changelogRaw, err := os.ReadFile("changelog.json")
+	if err != nil {
+		changelogRaw = []byte(`[]`)
+	}
+	writeJSON(w, http.StatusOK, map[string]json.RawMessage{
+		"version":   versionRaw,
+		"changelog": changelogRaw,
+	})
+}
 
 func SanitizeCSVCell(s string) string {
 	if s == "" {

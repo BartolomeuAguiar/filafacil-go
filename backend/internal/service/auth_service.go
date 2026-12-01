@@ -2,11 +2,14 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/BartolomeuAguiar/filafacil-go/backend/internal/domain"
+	"github.com/go-ldap/ldap/v3"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -30,6 +33,72 @@ func NewAuthService(pool *pgxpool.Pool, jwtSecret string) *AuthService {
 		pool:      pool,
 		jwtSecret: []byte(jwtSecret),
 	}
+}
+
+func (s *AuthService) AuthenticateWithMethod(ctx context.Context, username, password, method string) (*domain.User, error) {
+	if strings.EqualFold(method, "ad") {
+		return s.authenticateLDAP(ctx, username, password)
+	}
+	return s.Authenticate(ctx, username, password)
+}
+
+func (s *AuthService) authenticateLDAP(ctx context.Context, username, password string) (*domain.User, error) {
+	if username == "" || password == "" {
+		return nil, errors.New("usuário e senha são obrigatórios")
+	}
+
+	var raw []byte
+	if err := s.pool.QueryRow(ctx, `SELECT valor FROM configuracoes_sistema WHERE chave = 'active_directory'`).Scan(&raw); err != nil {
+		return nil, errors.New("Active Directory não configurado")
+	}
+	var cfg struct {
+		Habilitado bool   `json:"habilitado"`
+		Servidor   string `json:"servidor"`
+		Porta      int    `json:"porta"`
+		Dominio    string `json:"dominio"`
+	}
+	if err := json.Unmarshal(raw, &cfg); err != nil || !cfg.Habilitado || cfg.Servidor == "" {
+		return nil, errors.New("autenticação via Active Directory está desabilitada")
+	}
+	if cfg.Porta == 0 {
+		cfg.Porta = 389
+	}
+
+	addr := fmt.Sprintf("ldap://%s:%d", cfg.Servidor, cfg.Porta)
+	conn, err := ldap.DialURL(addr)
+	if err != nil {
+		return nil, fmt.Errorf("falha ao conectar no servidor AD: %w", err)
+	}
+	defer conn.Close()
+
+	bindUser := username
+	if cfg.Dominio != "" && !strings.Contains(username, "@") && !strings.Contains(username, "\\") {
+		bindUser = fmt.Sprintf("%s\\%s", cfg.Dominio, username)
+	}
+	if err := conn.Bind(bindUser, password); err != nil {
+		return nil, errors.New("credenciais inválidas no Active Directory")
+	}
+
+	// Busca ou auto-provisiona o usuário localmente com perfil padrão Atendente
+	var userID int
+	err = s.pool.QueryRow(ctx, `SELECT id FROM users WHERE username = $1 AND ativo = true`, username).Scan(&userID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		var roleID *int
+		var rid int
+		if rErr := s.pool.QueryRow(ctx, `SELECT id FROM roles WHERE nome = 'Atendente' LIMIT 1`).Scan(&rid); rErr == nil {
+			roleID = &rid
+		}
+		if err := s.pool.QueryRow(ctx,
+			`INSERT INTO users (username, password_hash, nome_completo, nome_atendimento, role_id, is_superuser, ativo)
+			 VALUES ($1, '!ldap-managed', $1, $1, $2, false, true) RETURNING id`,
+			username, roleID,
+		).Scan(&userID); err != nil {
+			return nil, err
+		}
+	} else if err != nil {
+		return nil, err
+	}
+	return s.GetUserByID(ctx, userID)
 }
 
 func (s *AuthService) Authenticate(ctx context.Context, username, password string) (*domain.User, error) {

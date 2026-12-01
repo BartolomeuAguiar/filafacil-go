@@ -17,6 +17,8 @@ ENV TZ=America/Sao_Paulo
 WORKDIR /app
 COPY --from=builder /app/server /app/server
 COPY --from=builder /app/migrations /app/migrations
+COPY --from=builder /app/version.json /app/version.json
+COPY --from=builder /app/changelog.json /app/changelog.json
 
 EXPOSE 8080
 CMD ["/app/server"]

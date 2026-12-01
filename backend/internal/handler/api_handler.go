@@ -43,12 +43,16 @@ func (h *APIHandler) Login(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Username string `json:"username"`
 		Password string `json:"password"`
+		Method   string `json:"method"` // "local" (padrão) ou "ad"
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "payload inválido"})
 		return
 	}
-	user, err := h.auth.Authenticate(r.Context(), body.Username, body.Password)
+	if body.Method == "" {
+		body.Method = "local"
+	}
+	user, err := h.auth.AuthenticateWithMethod(r.Context(), body.Username, body.Password, body.Method)
 	if err != nil {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": err.Error()})
 		return
@@ -58,7 +62,7 @@ func (h *APIHandler) Login(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "erro ao gerar token"})
 		return
 	}
-	_ = h.audit.Log(r.Context(), &user.ID, user.Username, "LOGIN", "User", strconv.Itoa(user.ID), map[string]string{"username": user.Username})
+	_ = h.audit.Log(r.Context(), &user.ID, user.Username, "LOGIN", "User", strconv.Itoa(user.ID), map[string]string{"username": user.Username, "method": body.Method})
 	writeJSON(w, http.StatusOK, map[string]any{
 		"token": token,
 		"user":  user,
