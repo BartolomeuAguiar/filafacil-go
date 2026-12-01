@@ -73,3 +73,29 @@ func TestPrinterESCPOSAndReceipt(t *testing.T) {
 	}
 }
 
+func TestTicketStatusActiveAndFinal(t *testing.T) {
+	active := []domain.TicketStatus{domain.StatusChamada, domain.StatusEmAtendimento}
+	for _, st := range active {
+		if !IsActiveStatus(st) {
+			t.Fatalf("esperado que %s seja status ativo", st)
+		}
+		if IsFinalStatus(st) {
+			t.Fatalf("esperado que %s NÃO seja status final", st)
+		}
+	}
+
+	final := []domain.TicketStatus{domain.StatusEncerrada, domain.StatusNaoCompareceu, domain.StatusCancelada}
+	for _, st := range final {
+		if IsActiveStatus(st) {
+			t.Fatalf("esperado que %s NÃO seja status ativo", st)
+		}
+		if !IsFinalStatus(st) {
+			t.Fatalf("esperado que %s seja status final", st)
+		}
+	}
+
+	if IsActiveStatus(domain.StatusEmitida) || IsFinalStatus(domain.StatusEmitida) {
+		t.Fatalf("status emitida não deve ser ativo nem final")
+	}
+}
+

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowRightLeft, BellRing, CheckCircle, Lock, Play, Power, RefreshCw, RotateCcw, XCircle } from 'lucide-react';
 import { api, type Atendimento, type Servico, type SessaoAtendimento, type TipoLocal, type User } from '../api/client';
 
@@ -15,19 +15,32 @@ export function AtendimentoPage({ user }: { user: User }) {
   const [showTransfer, setShowTransfer] = useState(false);
   const [msg, setMsg] = useState('');
   const [loading, setLoading] = useState(false);
+  const [inicializado, setInicializado] = useState(false);
+  const requestSeqRef = useRef(0);
 
   async function carregarDados() {
+    const seq = ++requestSeqRef.current;
     try {
       const [s, f, h] = await Promise.all([
         api.sessao.get(),
         api.filaEspera(user.unidade_id || 1),
         api.historicoOperador(),
       ]);
+      if (seq !== requestSeqRef.current) return;
+      const ticketAtivo = s.active_ticket ?? null;
       setSessao(s.session);
+      setAtual(ticketAtivo);
+      if (!ticketAtivo) {
+        setShowTransfer(false);
+      }
       setFila(f.items);
       setHistorico(h.items);
     } catch {
       // ignora erro transitório
+    } finally {
+      if (seq === requestSeqRef.current) {
+        setInicializado(true);
+      }
     }
   }
 
@@ -59,6 +72,7 @@ export function AtendimentoPage({ user }: { user: User }) {
   async function encerrarSessao() {
     setLoading(true);
     setMsg('');
+    requestSeqRef.current++;
     try {
       await api.sessao.end();
       setSessao(null);
@@ -70,8 +84,10 @@ export function AtendimentoPage({ user }: { user: User }) {
   }
 
   async function chamarProximo() {
+    if (atual) return;
     setLoading(true);
     setMsg('');
+    requestSeqRef.current++;
     try {
       const res = await api.chamarProximo({ unidade_id: user.unidade_id || 1 });
       if (res.empty) {
@@ -91,6 +107,7 @@ export function AtendimentoPage({ user }: { user: User }) {
     if (atual) return;
     setLoading(true);
     setMsg('');
+    requestSeqRef.current++;
     try {
       const res = await api.chamarEspecifico(id, {});
       setAtual(res);
@@ -105,6 +122,8 @@ export function AtendimentoPage({ user }: { user: User }) {
   async function mudarStatus(status: string) {
     if (!atual) return;
     setLoading(true);
+    setMsg('');
+    requestSeqRef.current++;
     try {
       const updated = await api.atualizarStatus(atual.id, status);
       if (status === 'encerrada' || status === 'nao_compareceu' || status === 'cancelada') {
@@ -124,6 +143,8 @@ export function AtendimentoPage({ user }: { user: User }) {
   async function transferir() {
     if (!atual || !transferServicoId) return;
     setLoading(true);
+    setMsg('');
+    requestSeqRef.current++;
     try {
       await api.transferir(atual.id, transferServicoId);
       setAtual(null);
@@ -139,6 +160,7 @@ export function AtendimentoPage({ user }: { user: User }) {
   async function desfazer(id: number) {
     setLoading(true);
     setMsg('');
+    requestSeqRef.current++;
     try {
       await api.desfazer(id);
       if (atual?.id === id) setAtual(null);
@@ -165,14 +187,14 @@ export function AtendimentoPage({ user }: { user: User }) {
             </span>
             <button
               onClick={chamarProximo}
-              disabled={loading || !!atual}
+              disabled={!inicializado || loading || !!atual}
               className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
             >
               <BellRing className="h-4 w-4" /> Chamar Próximo
             </button>
             <button
               onClick={encerrarSessao}
-              disabled={loading || !!atual}
+              disabled={!inicializado || loading || !!atual}
               title="Liberar local de atendimento"
               className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
             >
@@ -286,7 +308,7 @@ export function AtendimentoPage({ user }: { user: User }) {
                   </div>
                   <button
                     onClick={() => chamarEspecifico(item.id)}
-                    disabled={loading || !!atual || !sessao}
+                    disabled={!inicializado || loading || !!atual || !sessao}
                     className="rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-100 disabled:opacity-40"
                   >
                     Chamar

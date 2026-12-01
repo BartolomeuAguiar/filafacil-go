@@ -2,6 +2,7 @@ package handler
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 
@@ -182,7 +183,25 @@ func (h *APIHandler) GetSession(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"session": ses})
+	activeTicket, err := h.queue.GetActiveTicketByOperator(r.Context(), u.ID)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"session":       ses,
+		"active_ticket": activeTicket,
+	})
+}
+
+func (h *APIHandler) GetActiveTicket(w http.ResponseWriter, r *http.Request) {
+	u := middleware.CurrentUser(r)
+	activeTicket, err := h.queue.GetActiveTicketByOperator(r.Context(), u.ID)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ticket": activeTicket})
 }
 
 func (h *APIHandler) StartSession(w http.ResponseWriter, r *http.Request) {
@@ -214,6 +233,10 @@ func (h *APIHandler) StartSession(w http.ResponseWriter, r *http.Request) {
 func (h *APIHandler) EndSession(w http.ResponseWriter, r *http.Request) {
 	u := middleware.CurrentUser(r)
 	if err := h.queue.EndSession(r.Context(), u.ID); err != nil {
+		if errors.Is(err, service.ErrEndSessionWithActiveTicket) {
+			writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+			return
+		}
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
@@ -234,7 +257,11 @@ func (h *APIHandler) CallNext(w http.ResponseWriter, r *http.Request) {
 
 	ticket, err := h.queue.CallNext(r.Context(), ses.UnidadeID, u.ID, &ses.TipoLocalID, ses.NumeroLocal, u.ServicoIDs, u.IsSuperuser)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		status := http.StatusBadRequest
+		if errors.Is(err, service.ErrActiveTicketExists) {
+			status = http.StatusConflict
+		}
+		writeJSON(w, status, map[string]string{"error": err.Error()})
 		return
 	}
 	if ticket == nil {

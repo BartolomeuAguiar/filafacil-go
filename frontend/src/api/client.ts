@@ -186,7 +186,7 @@ export const api = {
       escpos_base64: string;
     }>(`/api/v1/triagem/${id}/cupom`),
   sessao: {
-    get: () => request<{ session: SessaoAtendimento | null }>('/api/v1/atendimento/sessao'),
+    get: () => request<{ session: SessaoAtendimento | null; active_ticket: Atendimento | null }>('/api/v1/atendimento/sessao'),
     start: (unidade_id: number, tipo_local_id: number, numero_local: string) =>
       request<{ session: SessaoAtendimento }>('/api/v1/atendimento/sessao', {
         method: 'POST',
@@ -194,6 +194,7 @@ export const api = {
       }),
     end: () => request<{ status: string }>('/api/v1/atendimento/sessao', { method: 'DELETE' }),
   },
+  atendimentoAtual: () => request<{ ticket: Atendimento | null }>('/api/v1/atendimento/atual'),
   filaEspera: (unidade_id?: number) =>
     request<{ items: Atendimento[] }>(`/api/v1/atendimento/fila${unidade_id ? `?unidade_id=${unidade_id}` : ''}`),
   historicoOperador: () =>

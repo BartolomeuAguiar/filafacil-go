@@ -92,6 +92,7 @@ func main() {
 
 		// Atendimento & Sessão com trava de local
 		r.With(middleware.RequirePermission("atendimento", "visualizar")).Get("/api/v1/atendimento/sessao", h.GetSession)
+		r.With(middleware.RequirePermission("atendimento", "visualizar")).Get("/api/v1/atendimento/atual", h.GetActiveTicket)
 		r.With(middleware.RequirePermission("atendimento", "editar")).Post("/api/v1/atendimento/sessao", h.StartSession)
 		r.With(middleware.RequirePermission("atendimento", "editar")).Delete("/api/v1/atendimento/sessao", h.EndSession)
 		r.With(middleware.RequirePermission("atendimento", "visualizar")).Get("/api/v1/atendimento/fila", h.ListWaiting)

@@ -146,6 +146,20 @@ func (s *QueueService) CallNext(ctx context.Context, unidadeID, atendenteID int,
 	}
 	defer tx.Rollback(ctx)
 
+	var hasActive bool
+	if err := tx.QueryRow(ctx,
+		`SELECT EXISTS(
+			SELECT 1 FROM atendimentos
+			WHERE atendente_id = $1 AND status IN ('chamada', 'em_atendimento')
+		)`,
+		atendenteID,
+	).Scan(&hasActive); err != nil {
+		return nil, err
+	}
+	if hasActive {
+		return nil, ErrActiveTicketExists
+	}
+
 	var nextID int64
 	err = tx.QueryRow(ctx,
 		`SELECT a.id

@@ -2,11 +2,13 @@ package handler
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 
 	"github.com/BartolomeuAguiar/filafacil-go/backend/internal/domain"
 	"github.com/BartolomeuAguiar/filafacil-go/backend/internal/middleware"
+	"github.com/BartolomeuAguiar/filafacil-go/backend/internal/service"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -29,7 +31,11 @@ func (h *APIHandler) CallSpecific(w http.ResponseWriter, r *http.Request) {
 
 	ticket, err := h.queue.CallSpecific(r.Context(), id, u.ID, &ses.TipoLocalID, ses.NumeroLocal)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		status := http.StatusBadRequest
+		if errors.Is(err, service.ErrActiveTicketExists) {
+			status = http.StatusConflict
+		}
+		writeJSON(w, status, map[string]string{"error": err.Error()})
 		return
 	}
 	snap, _ := h.queue.GetPainelSnapshot(r.Context(), ticket.UnidadeID, 0)

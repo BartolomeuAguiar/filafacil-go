@@ -56,6 +56,20 @@ func (s *QueueService) StartSession(ctx context.Context, unidadeID, userID, tipo
 }
 
 func (s *QueueService) EndSession(ctx context.Context, userID int) error {
+	var hasActive bool
+	if err := s.pool.QueryRow(ctx,
+		`SELECT EXISTS(
+			SELECT 1 FROM atendimentos
+			WHERE atendente_id = $1 AND status IN ('chamada', 'em_atendimento')
+		)`,
+		userID,
+	).Scan(&hasActive); err != nil {
+		return err
+	}
+	if hasActive {
+		return ErrEndSessionWithActiveTicket
+	}
+
 	_, err := s.pool.Exec(ctx, `UPDATE sessoes_atendimento SET ativa = false, ended_at = NOW() WHERE user_id = $1 AND ativa = true`, userID)
 	return err
 }

@@ -10,12 +10,59 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+var (
+	ErrActiveTicketExists         = errors.New("você já possui uma senha ativa; finalize ou marque não comparecimento antes de chamar outra")
+	ErrEndSessionWithActiveTicket = errors.New("finalize ou marque não comparecimento da senha atual antes de sair do local")
+)
+
+func IsActiveStatus(status domain.TicketStatus) bool {
+	return status == domain.StatusChamada || status == domain.StatusEmAtendimento
+}
+
+func IsFinalStatus(status domain.TicketStatus) bool {
+	return status == domain.StatusEncerrada || status == domain.StatusNaoCompareceu || status == domain.StatusCancelada
+}
+
+func (s *QueueService) GetActiveTicketByOperator(ctx context.Context, atendenteID int) (*domain.Atendimento, error) {
+	var id int64
+	err := s.pool.QueryRow(ctx,
+		`SELECT id
+		 FROM atendimentos
+		 WHERE atendente_id = $1
+		   AND status IN ('chamada', 'em_atendimento')
+		 ORDER BY COALESCE(data_inicio, data_chamada, data_chegada) DESC
+		 LIMIT 1`,
+		atendenteID,
+	).Scan(&id)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return s.GetByID(ctx, id)
+}
+
 func (s *QueueService) CallSpecific(ctx context.Context, id int64, atendenteID int, tipoLocalID *int, numeroLocal string) (*domain.Atendimento, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
+
+	var hasActive bool
+	if err := tx.QueryRow(ctx,
+		`SELECT EXISTS(
+			SELECT 1 FROM atendimentos
+			WHERE atendente_id = $1 AND status IN ('chamada', 'em_atendimento')
+		)`,
+		atendenteID,
+	).Scan(&hasActive); err != nil {
+		return nil, err
+	}
+	if hasActive {
+		return nil, ErrActiveTicketExists
+	}
 
 	var currentStatus domain.TicketStatus
 	if err := tx.QueryRow(ctx, `SELECT status FROM atendimentos WHERE id = $1 FOR UPDATE`, id).Scan(&currentStatus); err != nil {
@@ -153,6 +200,7 @@ func (s *QueueService) ListOperatorHistory(ctx context.Context, atendenteID int,
 		 JOIN servicos sv ON sv.id = a.servico_id
 		 JOIN prioridades p ON p.id = a.prioridade_id
 		 WHERE a.atendente_id = $1
+		   AND a.status IN ('encerrada', 'nao_compareceu', 'cancelada')
 		 ORDER BY COALESCE(a.data_fim, a.data_chamada, a.data_chegada) DESC
 		 LIMIT $2`,
 		atendenteID, limit,
