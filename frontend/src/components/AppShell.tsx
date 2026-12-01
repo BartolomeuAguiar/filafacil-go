@@ -3,7 +3,6 @@ import { Link, useLocation } from 'react-router-dom';
 import {
   ArrowUpRight,
   BarChart3,
-  Calendar,
   FileSpreadsheet,
   Headset,
   LogOut,
@@ -39,7 +38,6 @@ const NAV_GROUPS: NavGroup[] = [
       { to: '/dashboard', label: 'Dashboard', icon: BarChart3 },
       { to: '/triagem', label: 'Triagem', icon: Ticket },
       { to: '/atendimento', label: 'Atendimento', icon: Headset },
-      { to: '/agendamentos', label: 'Agendamentos', icon: Calendar },
       { to: '/clientes', label: 'Clientes', icon: Users },
     ],
   },
@@ -66,7 +64,6 @@ const ROUTE_META: Record<string, { section: string; title: string }> = {
   '/dashboard': { section: 'Operação', title: 'Dashboard & Monitor' },
   '/triagem': { section: 'Operação', title: 'Triagem / Emissão de Senhas' },
   '/atendimento': { section: 'Operação', title: 'Mesa de Atendimento' },
-  '/agendamentos': { section: 'Operação', title: 'Agendamentos & Check-in' },
   '/clientes': { section: 'Operação', title: 'Clientes & Cidadãos' },
   '/relatorios': { section: 'Gestão', title: 'Relatórios' },
   '/cadastros': { section: 'Gestão', title: 'Cadastros & Estrutura' },

@@ -7,7 +7,7 @@ type Tab = 'unidades' | 'setores' | 'servicos' | 'tipos_local' | 'prioridades' |
 
 const MODULE_LABELS: Record<string, string> = {
   dashboard: 'Dashboard & Monitor',
-  triagem: 'Triagem & Agendamentos',
+  triagem: 'Triagem & Emissão de Senhas',
   atendimento: 'Mesa de Atendimento & Clientes',
   relatorios: 'Relatórios & Exportação',
   estrutura: 'Estrutura & Cadastros',

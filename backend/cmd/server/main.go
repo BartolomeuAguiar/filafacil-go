@@ -77,8 +77,9 @@ func main() {
 	r.Get("/ws/painel", h.PainelWS)
 	r.With(publicLimit).Get("/api/v1/validacao/{codigo}", h.ValidarSenha)
 	r.With(publicLimit).Post("/api/v1/totem/emitir", h.TotemEmitTicket)
-	r.With(publicLimit).Post("/api/v1/agendamentos/publico", h.CriarAgendamentoPublico)
-	r.Post("/api/v1/agendamentos/{id}/csat", h.AvaliarCSAT)
+	// Agendamentos desativados temporariamente:
+	// r.With(publicLimit).Post("/api/v1/agendamentos/publico", h.CriarAgendamentoPublico)
+	// r.Post("/api/v1/agendamentos/{id}/csat", h.AvaliarCSAT)
 
 	// Rotas autenticadas (JWT + RBAC)
 	r.Group(func(r chi.Router) {
@@ -115,9 +116,9 @@ func main() {
 		r.With(middleware.RequirePermission("atendimento", "visualizar")).Get("/api/v1/clientes", h.ListClientes)
 		r.With(middleware.RequirePermission("atendimento", "criar")).Post("/api/v1/clientes", h.CreateCliente)
 
-		// Agendamentos (Gestão & Check-in)
-		r.With(middleware.RequirePermission("triagem", "visualizar")).Get("/api/v1/agendamentos", h.ListAgendamentos)
-		r.With(middleware.RequirePermission("triagem", "criar")).Post("/api/v1/agendamentos/{id}/checkin", h.CheckinAgendamento)
+		// Agendamentos (desativados temporariamente)
+		// r.With(middleware.RequirePermission("triagem", "visualizar")).Get("/api/v1/agendamentos", h.ListAgendamentos)
+		// r.With(middleware.RequirePermission("triagem", "criar")).Post("/api/v1/agendamentos/{id}/checkin", h.CheckinAgendamento)
 
 		// Relatórios & Exportação CSV
 		r.With(middleware.RequirePermission("relatorios", "visualizar")).Get("/api/v1/relatorios/atendimentos", h.RelatorioAtendimentos)

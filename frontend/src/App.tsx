@@ -9,7 +9,6 @@ import { TriagemPage } from './pages/TriagemPage';
 import { AtendimentoPage } from './pages/AtendimentoPage';
 import { CadastrosPage } from './pages/CadastrosPage';
 import { RelatoriosPage } from './pages/RelatoriosPage';
-import { AgendamentoPage } from './pages/AgendamentoPage';
 import { ClientesPage } from './pages/ClientesPage';
 import { ConfiguracoesPage } from './pages/ConfiguracoesPage';
 import { VersaoPage } from './pages/VersaoPage';
@@ -100,7 +99,6 @@ export function App() {
                     <Route path="/dashboard" element={<DashboardPage />} />
                     <Route path="/triagem" element={<TriagemPage />} />
                     <Route path="/atendimento" element={<AtendimentoPage user={user} />} />
-                    <Route path="/agendamentos" element={<AgendamentoPage />} />
                     <Route path="/clientes" element={<ClientesPage />} />
                     <Route path="/relatorios" element={<RelatoriosPage />} />
                     <Route path="/cadastros" element={<CadastrosPage />} />
