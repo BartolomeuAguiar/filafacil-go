@@ -17,20 +17,22 @@ func (h *APIHandler) CallSpecific(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "id inválido"})
 		return
 	}
-	var body struct {
-		TipoLocalID *int   `json:"tipo_local_id"`
-		NumeroLocal string `json:"numero_local"`
+	ses, err := h.queue.GetActiveSession(r.Context(), u.ID)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
 	}
-	_ = json.NewDecoder(r.Body).Decode(&body)
-	if body.NumeroLocal == "" {
-		body.NumeroLocal = u.UltimoNumeroLocal
+	if ses == nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "inicie sua sessão informando o local de atendimento antes de chamar senhas"})
+		return
 	}
-	ticket, err := h.queue.CallSpecific(r.Context(), id, u.ID, body.TipoLocalID, body.NumeroLocal)
+
+	ticket, err := h.queue.CallSpecific(r.Context(), id, u.ID, &ses.TipoLocalID, ses.NumeroLocal)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	snap, _ := h.queue.GetPainelSnapshot(r.Context(), ticket.UnidadeID)
+	snap, _ := h.queue.GetPainelSnapshot(r.Context(), ticket.UnidadeID, 0)
 	ev := domain.PainelEvent{Type: "chamada", Current: ticket}
 	if snap != nil {
 		ev.History = snap.History

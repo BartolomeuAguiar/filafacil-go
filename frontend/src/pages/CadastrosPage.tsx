@@ -234,12 +234,37 @@ export function CadastrosPage() {
             </div>
           ))}
           {tab === 'usuarios' && users.map((u) => (
-            <div key={u.id} className="flex items-center justify-between py-3">
-              <div>
-                <span className="font-semibold">{u.username}</span>
-                <span className="ml-2 text-sm text-slate-500">{u.nome_completo}</span>
+            <div key={u.id} className="py-3 space-y-2">
+              <div className="flex items-center justify-between">
+                <div>
+                  <span className="font-semibold">{u.username}</span>
+                  <span className="ml-2 text-sm text-slate-500">{u.nome_completo}</span>
+                </div>
+                <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700">{u.role_nome || 'Sem perfil'}</span>
               </div>
-              <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700">{u.role_nome || 'Sem perfil'}</span>
+              {!u.is_superuser && (
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="text-slate-500">Serviços autorizados:</span>
+                  {servicos.map((sv) => {
+                    const checked = (u.servico_ids || []).includes(sv.id);
+                    return (
+                      <label key={sv.id} className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 cursor-pointer ${checked ? 'border-blue-500 bg-blue-50 text-blue-700' : 'border-slate-200 text-slate-600'}`}>
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={async () => {
+                            const current = u.servico_ids || [];
+                            const next = checked ? current.filter((x) => x !== sv.id) : [...current, sv.id];
+                            await api.crud.setUserServicos(u.id, next);
+                            await carregarTudo();
+                          }}
+                        />
+                        {sv.nome}
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           ))}
         </div>

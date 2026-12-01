@@ -133,6 +133,9 @@ func (s *AuthService) Authenticate(ctx context.Context, username, password strin
 	if err == nil {
 		u.Permissions = perms
 	}
+	if svIDs, err := s.loadServicoIDs(ctx, u.ID); err == nil {
+		u.ServicoIDs = svIDs
+	}
 	return &u, nil
 }
 
@@ -160,7 +163,26 @@ func (s *AuthService) GetUserByID(ctx context.Context, id int) (*domain.User, er
 	if err == nil {
 		u.Permissions = perms
 	}
+	if svIDs, err := s.loadServicoIDs(ctx, u.ID); err == nil {
+		u.ServicoIDs = svIDs
+	}
 	return &u, nil
+}
+
+func (s *AuthService) loadServicoIDs(ctx context.Context, userID int) ([]int, error) {
+	rows, err := s.pool.Query(ctx, `SELECT servico_id FROM user_servicos WHERE user_id = $1`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ids := []int{}
+	for rows.Next() {
+		var id int
+		if err := rows.Scan(&id); err == nil {
+			ids = append(ids, id)
+		}
+	}
+	return ids, nil
 }
 
 func (s *AuthService) loadPermissions(ctx context.Context, roleID *int) ([]domain.ModulePermission, error) {

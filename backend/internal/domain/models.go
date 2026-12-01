@@ -40,7 +40,19 @@ type User struct {
 	IsSuperuser       bool               `json:"is_superuser"`
 	Ativo             bool               `json:"ativo"`
 	UltimoNumeroLocal string             `json:"ultimo_numero_local"`
+	ServicoIDs        []int              `json:"servico_ids,omitempty"`
 	Permissions       []ModulePermission `json:"permissions,omitempty"`
+}
+
+type SessaoAtendimento struct {
+	ID            int64     `json:"id"`
+	UnidadeID     int       `json:"unidade_id"`
+	UserID        int       `json:"user_id"`
+	TipoLocalID   int       `json:"tipo_local_id"`
+	TipoLocalNome string    `json:"tipo_local_nome,omitempty"`
+	NumeroLocal   string    `json:"numero_local"`
+	Ativa         bool      `json:"ativa"`
+	StartedAt     time.Time `json:"started_at"`
 }
 
 type Unidade struct {
@@ -84,12 +96,15 @@ type Atendimento struct {
 	ID                int64        `json:"id"`
 	UnidadeID         int          `json:"unidade_id"`
 	UnidadeNome       string       `json:"unidade_nome,omitempty"`
+	SetorID           *int         `json:"setor_id,omitempty"`
 	ServicoID         int          `json:"servico_id"`
 	ServicoNome       string       `json:"servico_nome,omitempty"`
 	PrioridadeID      int          `json:"prioridade_id"`
 	PrioridadeNome    string       `json:"prioridade_nome,omitempty"`
 	PrioridadePeso    int          `json:"prioridade_peso,omitempty"`
 	PrioridadeCor     string       `json:"prioridade_cor,omitempty"`
+	ClienteID         *int         `json:"cliente_id,omitempty"`
+	ClienteNome       string       `json:"cliente_nome,omitempty"`
 	AtendenteID       *int         `json:"atendente_id,omitempty"`
 	AtendenteNome     string       `json:"atendente_nome,omitempty"`
 	TipoLocalID       *int         `json:"tipo_local_id,omitempty"`

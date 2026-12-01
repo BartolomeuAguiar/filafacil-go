@@ -90,7 +90,10 @@ func main() {
 		r.With(middleware.RequirePermission("triagem", "criar")).Post("/api/v1/triagem/emitir", h.EmitTicket)
 		r.With(middleware.RequirePermission("triagem", "visualizar")).Get("/api/v1/triagem/{id}/cupom", h.TicketCupom)
 
-		// Atendimento
+		// Atendimento & Sessão com trava de local
+		r.With(middleware.RequirePermission("atendimento", "visualizar")).Get("/api/v1/atendimento/sessao", h.GetSession)
+		r.With(middleware.RequirePermission("atendimento", "editar")).Post("/api/v1/atendimento/sessao", h.StartSession)
+		r.With(middleware.RequirePermission("atendimento", "editar")).Delete("/api/v1/atendimento/sessao", h.EndSession)
 		r.With(middleware.RequirePermission("atendimento", "visualizar")).Get("/api/v1/atendimento/fila", h.ListWaiting)
 		r.With(middleware.RequirePermission("atendimento", "visualizar")).Get("/api/v1/atendimento/historico", h.OperatorHistory)
 		r.With(middleware.RequirePermission("atendimento", "editar")).Post("/api/v1/atendimento/chamar-proximo", h.CallNext)
@@ -136,6 +139,7 @@ func main() {
 		r.With(middleware.RequirePermission("usuarios", "visualizar")).Get("/api/v1/crud/roles", h.CrudListRoles)
 		r.With(middleware.RequirePermission("usuarios", "visualizar")).Get("/api/v1/crud/usuarios", h.CrudListUsers)
 		r.With(middleware.RequirePermission("usuarios", "criar")).Post("/api/v1/crud/usuarios", h.CrudCreateUser)
+		r.With(middleware.RequirePermission("usuarios", "editar")).Put("/api/v1/crud/usuarios/{id}/servicos", h.CrudSetUserServicos)
 	})
 
 	srv := &http.Server{

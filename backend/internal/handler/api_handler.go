@@ -86,6 +86,16 @@ func (h *APIHandler) ListCatalogos(w http.ResponseWriter, r *http.Request) {
 		rows.Close()
 	}
 
+	setores := []domain.Setor{}
+	if rows, err := h.pool.Query(ctx, `SELECT id, unidade_id, nome, ativo FROM setores WHERE ativo = true ORDER BY nome`); err == nil {
+		for rows.Next() {
+			var s domain.Setor
+			_ = rows.Scan(&s.ID, &s.UnidadeID, &s.Nome, &s.Ativo)
+			setores = append(setores, s)
+		}
+		rows.Close()
+	}
+
 	servicos := []domain.Servico{}
 	if rows, err := h.pool.Query(ctx, `SELECT id, setor_id, nome, sigla, descricao, ativo FROM servicos WHERE ativo = true ORDER BY nome`); err == nil {
 		for rows.Next() {
@@ -118,6 +128,7 @@ func (h *APIHandler) ListCatalogos(w http.ResponseWriter, r *http.Request) {
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"unidades":    unidades,
+		"setores":     setores,
 		"servicos":    servicos,
 		"prioridades": prioridades,
 		"tipos_local": tiposLocal,
@@ -126,15 +137,16 @@ func (h *APIHandler) ListCatalogos(w http.ResponseWriter, r *http.Request) {
 
 func (h *APIHandler) EmitTicket(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		UnidadeID    int `json:"unidade_id"`
-		ServicoID    int `json:"servico_id"`
-		PrioridadeID int `json:"prioridade_id"`
+		UnidadeID    int  `json:"unidade_id"`
+		ServicoID    int  `json:"servico_id"`
+		PrioridadeID int  `json:"prioridade_id"`
+		ClienteID    *int `json:"cliente_id"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "payload inválido"})
 		return
 	}
-	ticket, err := h.queue.EmitTicket(r.Context(), body.UnidadeID, body.ServicoID, body.PrioridadeID)
+	ticket, err := h.queue.EmitTicket(r.Context(), body.UnidadeID, body.ServicoID, body.PrioridadeID, body.ClienteID)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
@@ -146,15 +158,16 @@ func (h *APIHandler) EmitTicket(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *APIHandler) ListWaiting(w http.ResponseWriter, r *http.Request) {
+	u := middleware.CurrentUser(r)
 	unidadeID, _ := strconv.Atoi(r.URL.Query().Get("unidade_id"))
 	if unidadeID == 0 {
-		if u := middleware.CurrentUser(r); u != nil && u.UnidadeID != nil {
+		if u != nil && u.UnidadeID != nil {
 			unidadeID = *u.UnidadeID
 		} else {
 			unidadeID = 1
 		}
 	}
-	items, err := h.queue.ListWaiting(r.Context(), unidadeID)
+	items, err := h.queue.ListWaiting(r.Context(), unidadeID, u.ServicoIDs, u.IsSuperuser)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
@@ -162,14 +175,27 @@ func (h *APIHandler) ListWaiting(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
-func (h *APIHandler) CallNext(w http.ResponseWriter, r *http.Request) {
+func (h *APIHandler) GetSession(w http.ResponseWriter, r *http.Request) {
+	u := middleware.CurrentUser(r)
+	ses, err := h.queue.GetActiveSession(r.Context(), u.ID)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"session": ses})
+}
+
+func (h *APIHandler) StartSession(w http.ResponseWriter, r *http.Request) {
 	u := middleware.CurrentUser(r)
 	var body struct {
 		UnidadeID   int    `json:"unidade_id"`
-		TipoLocalID *int   `json:"tipo_local_id"`
+		TipoLocalID int    `json:"tipo_local_id"`
 		NumeroLocal string `json:"numero_local"`
 	}
-	_ = json.NewDecoder(r.Body).Decode(&body)
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "payload inválido"})
+		return
+	}
 	if body.UnidadeID == 0 {
 		if u.UnidadeID != nil {
 			body.UnidadeID = *u.UnidadeID
@@ -177,13 +203,38 @@ func (h *APIHandler) CallNext(w http.ResponseWriter, r *http.Request) {
 			body.UnidadeID = 1
 		}
 	}
-	if body.NumeroLocal == "" {
-		body.NumeroLocal = u.UltimoNumeroLocal
+	ses, err := h.queue.StartSession(r.Context(), body.UnidadeID, u.ID, body.TipoLocalID, body.NumeroLocal)
+	if err != nil {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+		return
 	}
+	writeJSON(w, http.StatusOK, map[string]any{"session": ses})
+}
 
-	ticket, err := h.queue.CallNext(r.Context(), body.UnidadeID, u.ID, body.TipoLocalID, body.NumeroLocal)
+func (h *APIHandler) EndSession(w http.ResponseWriter, r *http.Request) {
+	u := middleware.CurrentUser(r)
+	if err := h.queue.EndSession(r.Context(), u.ID); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ended"})
+}
+
+func (h *APIHandler) CallNext(w http.ResponseWriter, r *http.Request) {
+	u := middleware.CurrentUser(r)
+	ses, err := h.queue.GetActiveSession(r.Context(), u.ID)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	if ses == nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "inicie sua sessão informando o local de atendimento antes de chamar senhas"})
+		return
+	}
+
+	ticket, err := h.queue.CallNext(r.Context(), ses.UnidadeID, u.ID, &ses.TipoLocalID, ses.NumeroLocal, u.ServicoIDs, u.IsSuperuser)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
 	if ticket == nil {
@@ -191,7 +242,7 @@ func (h *APIHandler) CallNext(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	snap, _ := h.queue.GetPainelSnapshot(r.Context(), body.UnidadeID)
+	snap, _ := h.queue.GetPainelSnapshot(r.Context(), ses.UnidadeID, 0)
 	ev := domain.PainelEvent{Type: "chamada", Current: ticket}
 	if snap != nil {
 		ev.History = snap.History
@@ -222,7 +273,7 @@ func (h *APIHandler) UpdateTicketStatus(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if body.Status == domain.StatusChamada {
-		snap, _ := h.queue.GetPainelSnapshot(r.Context(), ticket.UnidadeID)
+		snap, _ := h.queue.GetPainelSnapshot(r.Context(), ticket.UnidadeID, 0)
 		ev := domain.PainelEvent{Type: "chamada", Current: ticket}
 		if snap != nil {
 			ev.History = snap.History
@@ -234,16 +285,25 @@ func (h *APIHandler) UpdateTicketStatus(w http.ResponseWriter, r *http.Request) 
 
 func (h *APIHandler) PainelSnapshot(w http.ResponseWriter, r *http.Request) {
 	unidadeID, _ := strconv.Atoi(r.URL.Query().Get("unidade_id"))
-	snap, err := h.queue.GetPainelSnapshot(r.Context(), unidadeID)
+	setorID, _ := strconv.Atoi(r.URL.Query().Get("setor_id"))
+	snap, err := h.queue.GetPainelSnapshot(r.Context(), unidadeID, setorID)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, snap)
+	var painelCfg json.RawMessage
+	_ = h.pool.QueryRow(r.Context(), `SELECT valor FROM configuracoes_sistema WHERE chave = 'painel'`).Scan(&painelCfg)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"type":    snap.Type,
+		"current": snap.Current,
+		"history": snap.History,
+		"config":  painelCfg,
+	})
 }
 
 func (h *APIHandler) PainelWS(w http.ResponseWriter, r *http.Request) {
 	unidadeID, _ := strconv.Atoi(r.URL.Query().Get("unidade_id"))
-	snap, _ := h.queue.GetPainelSnapshot(r.Context(), unidadeID)
+	setorID, _ := strconv.Atoi(r.URL.Query().Get("setor_id"))
+	snap, _ := h.queue.GetPainelSnapshot(r.Context(), unidadeID, setorID)
 	h.hub.ServeWS(w, r, snap)
 }

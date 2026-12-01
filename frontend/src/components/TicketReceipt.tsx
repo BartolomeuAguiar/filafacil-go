@@ -61,6 +61,12 @@ export function TicketReceipt({ ticket, config }: Props) {
         </div>
       )}
 
+      {ticket.cliente_nome && (
+        <div className="mt-1.5 text-[13px] font-bold uppercase break-words">
+          {ticket.cliente_nome}
+        </div>
+      )}
+
       {cfg.exibir_data_hora && (
         <div className="my-3 border-y border-dashed border-[#444] py-1.5 text-[12px] font-semibold">
           Emissão: {formattedDate}

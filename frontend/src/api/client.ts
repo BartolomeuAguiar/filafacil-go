@@ -15,7 +15,19 @@ export interface User {
   unidade_id?: number;
   is_superuser: boolean;
   ultimo_numero_local: string;
+  servico_ids?: number[];
   permissions?: ModulePermission[];
+}
+
+export interface SessaoAtendimento {
+  id: number;
+  unidade_id: number;
+  user_id: number;
+  tipo_local_id: number;
+  tipo_local_nome: string;
+  numero_local: string;
+  ativa: boolean;
+  started_at: string;
 }
 
 export interface Unidade {
@@ -26,6 +38,7 @@ export interface Unidade {
 
 export interface Servico {
   id: number;
+  setor_id?: number;
   nome: string;
   sigla: string;
   descricao: string;
@@ -47,11 +60,14 @@ export interface Atendimento {
   id: number;
   unidade_id: number;
   unidade_nome?: string;
+  setor_id?: number;
   servico_id: number;
   servico_nome?: string;
   prioridade_nome?: string;
   prioridade_peso?: number;
   prioridade_cor?: string;
+  cliente_id?: number;
+  cliente_nome?: string;
   atendente_nome?: string;
   tipo_local_nome?: string;
   numero_local: string;
@@ -66,10 +82,16 @@ export interface PainelEvent {
   type: 'chamada' | 'snapshot';
   current?: Atendimento;
   history?: Atendimento[];
+  config?: {
+    titulo?: string;
+    tts_ativo?: boolean;
+    modo_chamada?: 'senha_nome' | 'apenas_senha' | 'apenas_nome';
+  };
 }
 
 export interface Catalogos {
   unidades: Unidade[];
+  setores: Setor[];
   servicos: Servico[];
   prioridades: Prioridade[];
   tipos_local: TipoLocal[];
@@ -151,10 +173,10 @@ export const api = {
   dashboardStats: (unidade_id = 0) =>
     request<DashboardStats>(`/api/v1/dashboard/stats?unidade_id=${unidade_id}`),
   catalogos: () => request<Catalogos>('/api/v1/catalogos'),
-  emitirSenha: (unidade_id: number, servico_id: number, prioridade_id: number) =>
+  emitirSenha: (unidade_id: number, servico_id: number, prioridade_id: number, cliente_id?: number) =>
     request<Atendimento>('/api/v1/triagem/emitir', {
       method: 'POST',
-      body: JSON.stringify({ unidade_id, servico_id, prioridade_id }),
+      body: JSON.stringify({ unidade_id, servico_id, prioridade_id, cliente_id }),
     }),
   triagemCupom: (id: number) =>
     request<{
@@ -163,6 +185,15 @@ export const api = {
       texto: string;
       escpos_base64: string;
     }>(`/api/v1/triagem/${id}/cupom`),
+  sessao: {
+    get: () => request<{ session: SessaoAtendimento | null }>('/api/v1/atendimento/sessao'),
+    start: (unidade_id: number, tipo_local_id: number, numero_local: string) =>
+      request<{ session: SessaoAtendimento }>('/api/v1/atendimento/sessao', {
+        method: 'POST',
+        body: JSON.stringify({ unidade_id, tipo_local_id, numero_local }),
+      }),
+    end: () => request<{ status: string }>('/api/v1/atendimento/sessao', { method: 'DELETE' }),
+  },
   filaEspera: (unidade_id?: number) =>
     request<{ items: Atendimento[] }>(`/api/v1/atendimento/fila${unidade_id ? `?unidade_id=${unidade_id}` : ''}`),
   historicoOperador: () =>
@@ -189,8 +220,8 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify({ status }),
     }),
-  painelSnapshot: (unidade_id = 0) =>
-    request<PainelEvent>(`/api/v1/painel/snapshot?unidade_id=${unidade_id}`),
+  painelSnapshot: (unidade_id = 0, setor_id = 0) =>
+    request<PainelEvent>(`/api/v1/painel/snapshot?unidade_id=${unidade_id}&setor_id=${setor_id}`),
 
   crud: {
     listUnidades: () => request<{ items: (Unidade & { ativo: boolean })[] }>('/api/v1/crud/unidades'),
@@ -215,8 +246,13 @@ export const api = {
 
     listRoles: () => request<{ items: Role[] }>('/api/v1/crud/roles'),
     listUsers: () => request<{ items: User[] }>('/api/v1/crud/usuarios'),
-    createUser: (data: { username: string; password: string; nome_completo: string; nome_atendimento: string; email: string; role_id?: number; unidade_id?: number; is_superuser: boolean }) =>
+    createUser: (data: { username: string; password: string; nome_completo: string; nome_atendimento: string; email: string; role_id?: number; unidade_id?: number; is_superuser: boolean; servico_ids?: number[] }) =>
       request<User>('/api/v1/crud/usuarios', { method: 'POST', body: JSON.stringify(data) }),
+    setUserServicos: (userId: number, servico_ids: number[]) =>
+      request<{ user_id: number; servico_ids: number[] }>(`/api/v1/crud/usuarios/${userId}/servicos`, {
+        method: 'PUT',
+        body: JSON.stringify({ servico_ids }),
+      }),
   },
 
   clientes: {

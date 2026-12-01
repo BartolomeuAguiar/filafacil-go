@@ -72,6 +72,9 @@ func FormatReceiptText(t *domain.Atendimento, cabecalho, rodape string) string {
 	sb.WriteString(fmt.Sprintf("Priorid.: %s\n", t.PrioridadeNome))
 	sb.WriteString("--------------------------------\n")
 	sb.WriteString(fmt.Sprintf("SENHA   : %s\n", t.Senha))
+	if t.ClienteNome != "" {
+		sb.WriteString(fmt.Sprintf("Cidadao : %s\n", t.ClienteNome))
+	}
 	sb.WriteString(fmt.Sprintf("Codigo  : %s\n", t.CodigoVerificador))
 	sb.WriteString(fmt.Sprintf("Emissao : %s\n", t.DataChegada.Format("02/01/2006 15:04")))
 	sb.WriteString("--------------------------------\n")
@@ -88,8 +91,11 @@ func BuildTicketESCPOSBase64(t *domain.Atendimento, cabecalho, rodape string) st
 		Line("--------------------------------").
 		DoubleSize(true).Bold(true).Line(t.Senha).Bold(false).DoubleSize(false).
 		Line(t.ServicoNome).
-		Line(t.PrioridadeNome).
-		Line("--------------------------------").
+		Line(t.PrioridadeNome)
+	if t.ClienteNome != "" {
+		b.Line("Cidadao: " + t.ClienteNome)
+	}
+	b.Line("--------------------------------").
 		AlignLeft().
 		Line("Verificador: " + t.CodigoVerificador).
 		Line("Emissao: " + t.DataChegada.Format("02/01/2006 15:04")).

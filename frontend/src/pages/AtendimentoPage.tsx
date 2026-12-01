@@ -1,14 +1,15 @@
 import { useEffect, useState } from 'react';
-import { ArrowRightLeft, BellRing, CheckCircle, Play, RefreshCw, RotateCcw, XCircle } from 'lucide-react';
-import { api, type Atendimento, type Servico, type TipoLocal, type User } from '../api/client';
+import { ArrowRightLeft, BellRing, CheckCircle, Lock, Play, Power, RefreshCw, RotateCcw, XCircle } from 'lucide-react';
+import { api, type Atendimento, type Servico, type SessaoAtendimento, type TipoLocal, type User } from '../api/client';
 
 export function AtendimentoPage({ user }: { user: User }) {
+  const [sessao, setSessao] = useState<SessaoAtendimento | null>(null);
   const [fila, setFila] = useState<Atendimento[]>([]);
   const [historico, setHistorico] = useState<Atendimento[]>([]);
   const [atual, setAtual] = useState<Atendimento | null>(null);
   const [tiposLocal, setTiposLocal] = useState<TipoLocal[]>([]);
   const [servicos, setServicos] = useState<Servico[]>([]);
-  const [tipoLocalId, setTipoLocalId] = useState<number | undefined>(undefined);
+  const [tipoLocalId, setTipoLocalId] = useState<number>(1);
   const [numeroLocal, setNumeroLocal] = useState(user.ultimo_numero_local || '01');
   const [transferServicoId, setTransferServicoId] = useState<number>(0);
   const [showTransfer, setShowTransfer] = useState(false);
@@ -17,10 +18,12 @@ export function AtendimentoPage({ user }: { user: User }) {
 
   async function carregarDados() {
     try {
-      const [f, h] = await Promise.all([
+      const [s, f, h] = await Promise.all([
+        api.sessao.get(),
         api.filaEspera(user.unidade_id || 1),
         api.historicoOperador(),
       ]);
+      setSessao(s.session);
       setFila(f.items);
       setHistorico(h.items);
     } catch {
@@ -40,15 +43,37 @@ export function AtendimentoPage({ user }: { user: User }) {
     return () => clearInterval(id);
   }, []);
 
+  async function iniciarSessao() {
+    setLoading(true);
+    setMsg('');
+    try {
+      const res = await api.sessao.start(user.unidade_id || 1, tipoLocalId, numeroLocal);
+      setSessao(res.session);
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : 'Erro ao iniciar sessão');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function encerrarSessao() {
+    setLoading(true);
+    setMsg('');
+    try {
+      await api.sessao.end();
+      setSessao(null);
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : 'Erro ao encerrar sessão');
+    } finally {
+      setLoading(false);
+    }
+  }
+
   async function chamarProximo() {
     setLoading(true);
     setMsg('');
     try {
-      const res = await api.chamarProximo({
-        unidade_id: user.unidade_id || 1,
-        tipo_local_id: tipoLocalId,
-        numero_local: numeroLocal,
-      });
+      const res = await api.chamarProximo({ unidade_id: user.unidade_id || 1 });
       if (res.empty) {
         setMsg(res.message || 'Fila vazia.');
       } else {
@@ -67,7 +92,7 @@ export function AtendimentoPage({ user }: { user: User }) {
     setLoading(true);
     setMsg('');
     try {
-      const res = await api.chamarEspecifico(id, { tipo_local_id: tipoLocalId, numero_local: numeroLocal });
+      const res = await api.chamarEspecifico(id, {});
       setAtual(res);
       await carregarDados();
     } catch (err) {
@@ -133,31 +158,54 @@ export function AtendimentoPage({ user }: { user: User }) {
           <p className="text-sm text-slate-500">Atendente: {user.nome_atendimento || user.username}</p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <select
-            value={tipoLocalId ?? ''}
-            onChange={(e) => setTipoLocalId(Number(e.target.value))}
-            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-          >
-            {tiposLocal.map((tl) => (
-              <option key={tl.id} value={tl.id}>{tl.nome}</option>
-            ))}
-          </select>
-          <input
-            type="text"
-            value={numeroLocal}
-            onChange={(e) => setNumeroLocal(e.target.value)}
-            className="w-20 rounded-lg border border-slate-300 px-3 py-2 text-sm text-center font-semibold"
-            placeholder="01"
-          />
-          <button
-            onClick={chamarProximo}
-            disabled={loading || !!atual}
-            className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
-          >
-            <BellRing className="h-4 w-4" /> Chamar Próximo
-          </button>
-        </div>
+        {sessao ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">
+              <Lock className="h-3.5 w-3.5" /> {sessao.tipo_local_nome} {sessao.numero_local} (Ativo)
+            </span>
+            <button
+              onClick={chamarProximo}
+              disabled={loading || !!atual}
+              className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+            >
+              <BellRing className="h-4 w-4" /> Chamar Próximo
+            </button>
+            <button
+              onClick={encerrarSessao}
+              disabled={loading || !!atual}
+              title="Liberar local de atendimento"
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+            >
+              <Power className="h-3.5 w-3.5" /> Sair do Local
+            </button>
+          </div>
+        ) : (
+          <div className="flex items-center gap-2">
+            <select
+              value={tipoLocalId}
+              onChange={(e) => setTipoLocalId(Number(e.target.value))}
+              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+            >
+              {tiposLocal.map((tl) => (
+                <option key={tl.id} value={tl.id}>{tl.nome}</option>
+              ))}
+            </select>
+            <input
+              type="text"
+              value={numeroLocal}
+              onChange={(e) => setNumeroLocal(e.target.value)}
+              className="w-20 rounded-lg border border-slate-300 px-3 py-2 text-sm text-center font-semibold"
+              placeholder="01"
+            />
+            <button
+              onClick={iniciarSessao}
+              disabled={loading}
+              className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700"
+            >
+              <Lock className="h-4 w-4" /> Abrir Local
+            </button>
+          </div>
+        )}
       </div>
 
       {msg && (
@@ -172,6 +220,9 @@ export function AtendimentoPage({ user }: { user: User }) {
                 {atual.status.replace('_', ' ')}
               </span>
               <h3 className="mt-2 text-4xl font-black text-slate-900">{atual.senha}</h3>
+              {atual.cliente_nome && (
+                <p className="text-base font-bold text-slate-800">{atual.cliente_nome}</p>
+              )}
               <p className="text-sm text-slate-600">
                 {atual.servico_nome} • {atual.prioridade_nome} • {atual.tipo_local_nome} {atual.numero_local}
               </p>
@@ -218,21 +269,24 @@ export function AtendimentoPage({ user }: { user: User }) {
             <button onClick={carregarDados} className="text-xs font-medium text-blue-600 hover:underline">Atualizar</button>
           </div>
           {fila.length === 0 ? (
-            <p className="text-sm text-slate-500">Nenhuma senha aguardando.</p>
+            <p className="text-sm text-slate-500">Nenhuma senha aguardando para seus serviços.</p>
           ) : (
             <div className="divide-y divide-slate-100">
               {fila.map((item) => (
                 <div key={item.id} className="flex items-center justify-between py-3">
-                  <div className="flex items-center gap-3">
-                    <span className="font-mono text-lg font-bold text-slate-900">{item.senha}</span>
-                    <span className="text-sm text-slate-600">{item.servico_nome}</span>
-                    <span className="rounded-full px-2 py-0.5 text-[11px] font-semibold text-white" style={{ backgroundColor: item.prioridade_cor || '#2563EB' }}>
-                      {item.prioridade_nome}
-                    </span>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-lg font-bold text-slate-900">{item.senha}</span>
+                      <span className="text-sm text-slate-600">{item.servico_nome}</span>
+                      <span className="rounded-full px-2 py-0.5 text-[11px] font-semibold text-white" style={{ backgroundColor: item.prioridade_cor || '#2563EB' }}>
+                        {item.prioridade_nome}
+                      </span>
+                    </div>
+                    {item.cliente_nome && <p className="text-xs text-slate-500">{item.cliente_nome}</p>}
                   </div>
                   <button
                     onClick={() => chamarEspecifico(item.id)}
-                    disabled={loading || !!atual}
+                    disabled={loading || !!atual || !sessao}
                     className="rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-100 disabled:opacity-40"
                   >
                     Chamar

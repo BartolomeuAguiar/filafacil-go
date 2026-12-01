@@ -44,6 +44,18 @@ export function ConfiguracoesPage() {
             <input value={String(painel.titulo || '')} onChange={(e) => updateField('painel', 'titulo', e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
           </div>
           <div>
+            <label className="mb-1 block text-xs font-medium text-slate-600">Modo de Chamada e Vocalização</label>
+            <select
+              value={String(painel.modo_chamada || 'senha_nome')}
+              onChange={(e) => updateField('painel', 'modo_chamada', e.target.value)}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            >
+              <option value="senha_nome">Senha e Nome (+ Local)</option>
+              <option value="apenas_senha">Apenas Senha (+ Local)</option>
+              <option value="apenas_nome">Apenas Nome (+ Local)</option>
+            </select>
+          </div>
+          <div>
             <label className="mb-1 block text-xs font-medium text-slate-600">Template de Voz</label>
             <input value={String(painel.template_vocalizacao || '')} onChange={(e) => updateField('painel', 'template_vocalizacao', e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
           </div>

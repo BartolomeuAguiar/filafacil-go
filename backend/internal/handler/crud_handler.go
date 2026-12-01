@@ -236,7 +236,8 @@ func (h *APIHandler) CrudListRoles(w http.ResponseWriter, r *http.Request) {
 
 func (h *APIHandler) CrudListUsers(w http.ResponseWriter, r *http.Request) {
 	rows, err := h.pool.Query(r.Context(),
-		`SELECT u.id, u.username, u.nome_completo, u.nome_atendimento, u.email, u.role_id, COALESCE(r.nome, ''), u.unidade_id, u.is_superuser, u.ativo, u.ultimo_numero_local
+		`SELECT u.id, u.username, u.nome_completo, u.nome_atendimento, u.email, u.role_id, COALESCE(r.nome, ''), u.unidade_id, u.is_superuser, u.ativo, u.ultimo_numero_local,
+		        COALESCE(ARRAY(SELECT us.servico_id FROM user_servicos us WHERE us.user_id = u.id ORDER BY us.servico_id), '{}')
 		 FROM users u LEFT JOIN roles r ON r.id = u.role_id ORDER BY u.username`,
 	)
 	if err != nil {
@@ -247,7 +248,7 @@ func (h *APIHandler) CrudListUsers(w http.ResponseWriter, r *http.Request) {
 	items := []domain.User{}
 	for rows.Next() {
 		var u domain.User
-		_ = rows.Scan(&u.ID, &u.Username, &u.NomeCompleto, &u.NomeAtendimento, &u.Email, &u.RoleID, &u.RoleNome, &u.UnidadeID, &u.IsSuperuser, &u.Ativo, &u.UltimoNumeroLocal)
+		_ = rows.Scan(&u.ID, &u.Username, &u.NomeCompleto, &u.NomeAtendimento, &u.Email, &u.RoleID, &u.RoleNome, &u.UnidadeID, &u.IsSuperuser, &u.Ativo, &u.UltimoNumeroLocal, &u.ServicoIDs)
 		items = append(items, u)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
@@ -263,6 +264,7 @@ func (h *APIHandler) CrudCreateUser(w http.ResponseWriter, r *http.Request) {
 		RoleID          *int   `json:"role_id"`
 		UnidadeID       *int   `json:"unidade_id"`
 		IsSuperuser     bool   `json:"is_superuser"`
+		ServicoIDs      []int  `json:"servico_ids"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Username == "" || body.Password == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "username e password são obrigatórios"})
@@ -284,8 +286,32 @@ func (h *APIHandler) CrudCreateUser(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
+	for _, svID := range body.ServicoIDs {
+		_, _ = h.pool.Exec(r.Context(), `INSERT INTO user_servicos (user_id, servico_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, u.ID, svID)
+	}
+	u.ServicoIDs = body.ServicoIDs
 	if actor := middleware.CurrentUser(r); actor != nil {
 		_ = h.audit.Log(r.Context(), &actor.ID, actor.Username, "CREATE", "User", strconv.Itoa(u.ID), map[string]string{"username": u.Username})
 	}
 	writeJSON(w, http.StatusCreated, u)
+}
+
+func (h *APIHandler) CrudSetUserServicos(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.Atoi(chi.URLParam(r, "id"))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "id inválido"})
+		return
+	}
+	var body struct {
+		ServicoIDs []int `json:"servico_ids"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "payload inválido"})
+		return
+	}
+	_, _ = h.pool.Exec(r.Context(), `DELETE FROM user_servicos WHERE user_id = $1`, id)
+	for _, svID := range body.ServicoIDs {
+		_, _ = h.pool.Exec(r.Context(), `INSERT INTO user_servicos (user_id, servico_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, id, svID)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"user_id": id, "servico_ids": body.ServicoIDs})
 }

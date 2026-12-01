@@ -390,7 +390,7 @@ func (h *APIHandler) CheckinAgendamento(w http.ResponseWriter, r *http.Request) 
 	if prioID == 0 {
 		prioID = 1
 	}
-	ticket, err := h.queue.EmitTicket(r.Context(), unidadeID, servicoID, prioID)
+	ticket, err := h.queue.EmitTicket(r.Context(), unidadeID, servicoID, prioID, nil)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return

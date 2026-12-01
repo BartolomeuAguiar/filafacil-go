@@ -1,12 +1,25 @@
 import { useEffect, useState } from 'react';
-import { Printer, Ticket } from 'lucide-react';
+import { Printer, Search, Ticket, UserCheck, X } from 'lucide-react';
 import { api, type Atendimento, type Catalogos } from '../api/client';
 import { TicketReceipt, type PrintConfig } from '../components/TicketReceipt';
+
+interface ClienteResumo {
+  id: number;
+  nome: string;
+  tipo_documento: string;
+  documento: string;
+}
 
 export function TriagemPage() {
   const [catalogos, setCatalogos] = useState<Catalogos | null>(null);
   const [unidadeId, setUnidadeId] = useState<number>(1);
   const [prioridadeId, setPrioridadeId] = useState<number>(1);
+
+  // Busca / seleção de cliente na triagem
+  const [buscaCliente, setBuscaCliente] = useState('');
+  const [resultadosCliente, setResultadosCliente] = useState<ClienteResumo[]>([]);
+  const [clienteSelecionado, setClienteSelecionado] = useState<ClienteResumo | null>(null);
+
   const [lastTicket, setLastTicket] = useState<Atendimento | null>(null);
   const [printConfig, setPrintConfig] = useState<PrintConfig | undefined>(undefined);
   const [loading, setLoading] = useState(false);
@@ -23,14 +36,31 @@ export function TriagemPage() {
     }).catch((err) => setError(err.message));
   }, []);
 
+  async function pesquisarCliente(q: string) {
+    setBuscaCliente(q);
+    if (q.trim().length < 2) {
+      setResultadosCliente([]);
+      return;
+    }
+    try {
+      const res = await api.clientes.list(q);
+      setResultadosCliente(res.items.slice(0, 5));
+    } catch {
+      setResultadosCliente([]);
+    }
+  }
+
   async function emitir(servicoId: number) {
     setLoading(true);
     setError('');
     try {
-      const ticket = await api.emitirSenha(unidadeId, servicoId, prioridadeId);
+      const ticket = await api.emitirSenha(unidadeId, servicoId, prioridadeId, clienteSelecionado?.id);
       setLastTicket(ticket);
       const cupom = await api.triagemCupom(ticket.id);
       setPrintConfig(cupom.config);
+      setClienteSelecionado(null);
+      setBuscaCliente('');
+      setResultadosCliente([]);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro ao emitir senha');
     } finally {
@@ -44,7 +74,7 @@ export function TriagemPage() {
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h2 className="text-2xl font-bold text-slate-900">Triagem / Emissão de Senhas</h2>
-            <p className="text-sm text-slate-500">Selecione a prioridade e o serviço para emitir a senha</p>
+            <p className="text-sm text-slate-500">Vincule um cidadão (opcional), selecione a prioridade e o serviço</p>
           </div>
           {catalogos && (
             <select
@@ -62,6 +92,56 @@ export function TriagemPage() {
         {error && (
           <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>
         )}
+
+        {/* Vínculo de Cliente */}
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm space-y-3">
+          <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500">
+            Identificar Cidadão / Cliente (Opcional)
+          </label>
+          {clienteSelecionado ? (
+            <div className="flex items-center justify-between rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5">
+              <div className="flex items-center gap-2 text-sm text-blue-900">
+                <UserCheck className="h-4 w-4 text-blue-600" />
+                <span className="font-semibold">{clienteSelecionado.nome}</span>
+                <span className="text-xs text-blue-700">({clienteSelecionado.tipo_documento}: {clienteSelecionado.documento})</span>
+              </div>
+              <button onClick={() => setClienteSelecionado(null)} className="text-blue-700 hover:text-blue-900">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          ) : (
+            <div className="relative">
+              <div className="flex items-center gap-2 rounded-lg border border-slate-300 px-3 py-2">
+                <Search className="h-4 w-4 text-slate-400" />
+                <input
+                  type="text"
+                  value={buscaCliente}
+                  onChange={(e) => pesquisarCliente(e.target.value)}
+                  placeholder="Digite nome ou CPF do cidadão..."
+                  className="w-full text-sm focus:outline-none"
+                />
+              </div>
+              {resultadosCliente.length > 0 && (
+                <div className="mt-1 rounded-xl border border-slate-200 bg-white shadow-md divide-y divide-slate-100">
+                  {resultadosCliente.map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => {
+                        setClienteSelecionado(c);
+                        setResultadosCliente([]);
+                      }}
+                      className="flex w-full items-center justify-between px-4 py-2 text-left text-sm hover:bg-slate-50"
+                    >
+                      <span className="font-medium text-slate-900">{c.nome}</span>
+                      <span className="text-xs text-slate-500">{c.tipo_documento}: {c.documento}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
 
         <div className="flex flex-wrap gap-3">
           {catalogos?.prioridades.map((p) => (
