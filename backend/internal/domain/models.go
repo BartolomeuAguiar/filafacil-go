@@ -1,0 +1,114 @@
+package domain
+
+import "time"
+
+type TicketStatus string
+
+const (
+	StatusEmitida        TicketStatus = "emitida"
+	StatusChamada        TicketStatus = "chamada"
+	StatusEmAtendimento  TicketStatus = "em_atendimento"
+	StatusEncerrada      TicketStatus = "encerrada"
+	StatusNaoCompareceu  TicketStatus = "nao_compareceu"
+	StatusCancelada      TicketStatus = "cancelada"
+)
+
+type Role struct {
+	ID        int    `json:"id"`
+	Nome      string `json:"nome"`
+	Descricao string `json:"descricao"`
+}
+
+type ModulePermission struct {
+	Modulo         string `json:"modulo"`
+	PodeVisualizar bool   `json:"pode_visualizar"`
+	PodeCriar      bool   `json:"pode_criar"`
+	PodeEditar     bool   `json:"pode_editar"`
+	PodeExcluir    bool   `json:"pode_excluir"`
+}
+
+type User struct {
+	ID                int                `json:"id"`
+	Username          string             `json:"username"`
+	PasswordHash      string             `json:"-"`
+	NomeCompleto      string             `json:"nome_completo"`
+	NomeAtendimento   string             `json:"nome_atendimento"`
+	Email             string             `json:"email"`
+	RoleID            *int               `json:"role_id"`
+	RoleNome          string             `json:"role_nome,omitempty"`
+	UnidadeID         *int               `json:"unidade_id"`
+	IsSuperuser       bool               `json:"is_superuser"`
+	Ativo             bool               `json:"ativo"`
+	UltimoNumeroLocal string             `json:"ultimo_numero_local"`
+	Permissions       []ModulePermission `json:"permissions,omitempty"`
+}
+
+type Unidade struct {
+	ID     int    `json:"id"`
+	Nome   string `json:"nome"`
+	Codigo string `json:"codigo"`
+	Ativo  bool   `json:"ativo"`
+}
+
+type Setor struct {
+	ID        int    `json:"id"`
+	UnidadeID int    `json:"unidade_id"`
+	Nome      string `json:"nome"`
+	Ativo     bool   `json:"ativo"`
+}
+
+type TipoLocal struct {
+	ID   int    `json:"id"`
+	Nome string `json:"nome"`
+}
+
+type Servico struct {
+	ID        int    `json:"id"`
+	SetorID   *int   `json:"setor_id"`
+	Nome      string `json:"nome"`
+	Sigla     string `json:"sigla"`
+	Descricao string `json:"descricao"`
+	Ativo     bool   `json:"ativo"`
+}
+
+type Prioridade struct {
+	ID                  int    `json:"id"`
+	Nome                string `json:"nome"`
+	Peso                int    `json:"peso"`
+	FatorEnvelhecimento int    `json:"fator_envelhecimento"`
+	CorHex              string `json:"cor_hex"`
+	Ativo               bool   `json:"ativo"`
+}
+
+type Atendimento struct {
+	ID                int64        `json:"id"`
+	UnidadeID         int          `json:"unidade_id"`
+	UnidadeNome       string       `json:"unidade_nome,omitempty"`
+	ServicoID         int          `json:"servico_id"`
+	ServicoNome       string       `json:"servico_nome,omitempty"`
+	PrioridadeID      int          `json:"prioridade_id"`
+	PrioridadeNome    string       `json:"prioridade_nome,omitempty"`
+	PrioridadePeso    int          `json:"prioridade_peso,omitempty"`
+	PrioridadeCor     string       `json:"prioridade_cor,omitempty"`
+	AtendenteID       *int         `json:"atendente_id,omitempty"`
+	AtendenteNome     string       `json:"atendente_nome,omitempty"`
+	TipoLocalID       *int         `json:"tipo_local_id,omitempty"`
+	TipoLocalNome     string       `json:"tipo_local_nome,omitempty"`
+	NumeroLocal       string       `json:"numero_local"`
+	Sigla             string       `json:"sigla"`
+	Numero            int          `json:"numero"`
+	Senha             string       `json:"senha"`
+	CodigoVerificador string       `json:"codigo_verificador"`
+	Status            TicketStatus `json:"status"`
+	DataChegada       time.Time    `json:"data_chegada"`
+	DataChamada       *time.Time   `json:"data_chamada,omitempty"`
+	DataInicio        *time.Time   `json:"data_inicio,omitempty"`
+	DataFim           *time.Time   `json:"data_fim,omitempty"`
+	Observacao        string       `json:"observacao"`
+}
+
+type PainelEvent struct {
+	Type    string       `json:"type"` // "chamada", "snapshot"
+	Current *Atendimento `json:"current,omitempty"`
+	History []Atendimento `json:"history,omitempty"`
+}

@@ -1,0 +1,100 @@
+package main
+
+import (
+	"context"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/BartolomeuAguiar/filafacil-go/backend/internal/config"
+	"github.com/BartolomeuAguiar/filafacil-go/backend/internal/db"
+	"github.com/BartolomeuAguiar/filafacil-go/backend/internal/handler"
+	"github.com/BartolomeuAguiar/filafacil-go/backend/internal/middleware"
+	"github.com/BartolomeuAguiar/filafacil-go/backend/internal/service"
+	"github.com/BartolomeuAguiar/filafacil-go/backend/internal/ws"
+	"github.com/go-chi/chi/v5"
+	chimw "github.com/go-chi/chi/v5/middleware"
+	"github.com/go-chi/cors"
+)
+
+func main() {
+	cfg := config.Load()
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	pool, err := db.Connect(ctx, cfg.DatabaseURL)
+	if err != nil {
+		log.Fatalf("erro ao conectar no PostgreSQL: %v", err)
+	}
+	defer pool.Close()
+
+	if err := db.RunMigrations(ctx, pool, "migrations"); err != nil {
+		log.Fatalf("erro ao executar migrations: %v", err)
+	}
+	if cfg.AutoSeed {
+		if err := db.SeedIfEmpty(ctx, pool); err != nil {
+			log.Fatalf("erro ao executar seed inicial: %v", err)
+		}
+	}
+
+	authSvc := service.NewAuthService(pool, cfg.JWTSecret)
+	queueSvc := service.NewQueueService(pool, cfg.JWTSecret)
+	auditSvc := service.NewAuditService(pool)
+	hub := ws.NewHub(cfg.RedisURL)
+	h := handler.NewAPIHandler(pool, authSvc, queueSvc, auditSvc, hub)
+
+	r := chi.NewRouter()
+	r.Use(chimw.RequestID)
+	r.Use(chimw.RealIP)
+	r.Use(chimw.Logger)
+	r.Use(chimw.Recoverer)
+	r.Use(cors.Handler(cors.Options{
+		AllowedOrigins:   cfg.CORSOrigins,
+		AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
+		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type"},
+		AllowCredentials: true,
+		MaxAge:           300,
+	}))
+
+	// Rotas públicas
+	r.Get("/api/v1/health", h.Health)
+	r.Post("/api/v1/auth/login", h.Login)
+	r.Get("/api/v1/catalogos", h.ListCatalogos)
+	r.Get("/api/v1/painel/snapshot", h.PainelSnapshot)
+	r.Get("/ws/painel", h.PainelWS)
+
+	// Rotas autenticadas (JWT + RBAC)
+	r.Group(func(r chi.Router) {
+		r.Use(middleware.AuthRequired(authSvc))
+
+		r.Get("/api/v1/auth/me", h.Me)
+		r.With(middleware.RequirePermission("triagem", "criar")).Post("/api/v1/triagem/emitir", h.EmitTicket)
+		r.With(middleware.RequirePermission("atendimento", "visualizar")).Get("/api/v1/atendimento/fila", h.ListWaiting)
+		r.With(middleware.RequirePermission("atendimento", "editar")).Post("/api/v1/atendimento/chamar-proximo", h.CallNext)
+		r.With(middleware.RequirePermission("atendimento", "editar")).Patch("/api/v1/atendimento/{id}/status", h.UpdateTicketStatus)
+	})
+
+	srv := &http.Server{
+		Addr:              ":" + cfg.Port,
+		Handler:           r,
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+
+	go func() {
+		log.Printf("FilaFácil Go API ouvindo na porta %s", cfg.Port)
+		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			log.Fatalf("erro no servidor HTTP: %v", err)
+		}
+	}()
+
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
+	<-stop
+
+	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer shutdownCancel()
+	_ = srv.Shutdown(shutdownCtx)
+}

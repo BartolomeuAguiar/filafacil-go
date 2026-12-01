@@ -1,0 +1,62 @@
+# Segredos, credenciais e certificados
+.env
+.env.*
+*.env
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+certs/
+
+# Dados locais, bancos e logs
+data/
+*.db
+*.sqlite
+*.sqlite3
+*.sqlite*
+*.log
+logs/
+tmp/
+*.tmp
+*.pid
+
+# Go
+bin/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+coverage.*
+
+# Node / JS / TS (Frontend)
+node_modules/
+dist/
+build/
+.vite/
+.next/
+.nuxt/
+*.tsbuildinfo
+
+# Flutter / Dart (Futuro cliente Desktop)
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+**/ephemeral/
+**/generated_plugins.cmake
+**/GeneratedPluginRegistrant.*
+**/Generated.xcconfig
+*.iml
+
+# IDEs e Sistema Operacional
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.swp
+*.swo
