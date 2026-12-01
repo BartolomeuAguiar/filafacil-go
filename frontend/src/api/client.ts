@@ -446,11 +446,20 @@ export const api = {
     }),
   desfazer: (id: number) =>
     request<Atendimento>(`/api/v1/atendimento/${id}/desfazer`, { method: 'POST' }),
-  atualizarStatus: (id: number, status: string) =>
+  atualizarStatus: (id: number, status: string, observacao?: string) =>
     request<Atendimento>(`/api/v1/atendimento/${id}/status`, {
       method: 'PATCH',
-      body: JSON.stringify({ status }),
+      body: JSON.stringify(observacao !== undefined ? { status, observacao } : { status }),
     }),
+  salvarObservacao: (id: number, observacao: string) =>
+    request<Atendimento>(`/api/v1/atendimento/${id}/observacao`, {
+      method: 'PATCH',
+      body: JSON.stringify({ observacao }),
+    }),
+  minhasMetricas: () =>
+    request<{ encerradas_hoje: number; nao_compareceu_hoje: number; tma_medio_min: number }>(
+      '/api/v1/atendimento/minhas-metricas',
+    ),
   painelSnapshot: (unidade_id = 0, setor_id = 0) =>
     request<PainelEvent>(`/api/v1/painel/snapshot?unidade_id=${unidade_id}&setor_id=${setor_id}`),
 
@@ -466,8 +475,10 @@ export const api = {
     deleteSetor: (id: number) => request<{ status: string }>(`/api/v1/crud/setores/${id}`, { method: 'DELETE' }),
 
     listServicos: () => request<{ items: (Servico & { setor_id?: number; ativo: boolean })[] }>('/api/v1/crud/servicos'),
-    createServico: (data: { setor_id?: number; nome: string; sigla: string; descricao: string; ativo: boolean }) =>
+    createServico: (data: { setor_id?: number; nome: string; sigla: string; descricao: string; sla_espera_min?: number; sla_atendimento_min?: number; ativo: boolean }) =>
       request<Servico>('/api/v1/crud/servicos', { method: 'POST', body: JSON.stringify(data) }),
+    updateServico: (id: number, data: { setor_id?: number; nome?: string; sigla?: string; descricao?: string; sla_espera_min?: number; sla_atendimento_min?: number; ativo?: boolean }) =>
+      request<Servico>(`/api/v1/crud/servicos/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
     deleteServico: (id: number) => request<{ status: string }>(`/api/v1/crud/servicos/${id}`, { method: 'DELETE' }),
 
     listPrioridades: () => request<{ items: (Prioridade & { fator_envelhecimento: number; ativo: boolean })[] }>('/api/v1/crud/prioridades'),
@@ -518,10 +529,24 @@ export const api = {
     }),
 
   auditoria: {
-    list: (q = '', action = '') =>
+    list: (q = '', action = '', dataInicio = '', dataFim = '') =>
       request<{ items: AuditLogItem[] }>(
-        `/api/v1/auditoria?q=${encodeURIComponent(q)}&action=${encodeURIComponent(action)}`,
+        `/api/v1/auditoria?q=${encodeURIComponent(q)}&action=${encodeURIComponent(action)}&data_inicio=${encodeURIComponent(dataInicio)}&data_fim=${encodeURIComponent(dataFim)}`,
       ),
+    downloadCSV: async (q = '', action = '', dataInicio = '', dataFim = '') => {
+      const token = getToken();
+      const res = await fetch(
+        `/api/v1/auditoria/exportar.csv?q=${encodeURIComponent(q)}&action=${encodeURIComponent(action)}&data_inicio=${encodeURIComponent(dataInicio)}&data_fim=${encodeURIComponent(dataFim)}`,
+        { headers: token ? { Authorization: `Bearer ${token}` } : {} },
+      );
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `auditoria_lgpd_${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    },
   },
 
   sistema: {
@@ -536,9 +561,54 @@ export const api = {
   },
 
   clientes: {
-    list: (q = '') => request<{ items: { id: number; nome: string; tipo_documento: string; documento: string; telefone: string; email: string }[] }>(`/api/v1/clientes?q=${encodeURIComponent(q)}`),
+    list: (q = '') =>
+      request<{ items: { id: number; nome: string; tipo_documento: string; documento: string; telefone: string; email: string }[] }>(
+        `/api/v1/clientes?q=${encodeURIComponent(q)}`,
+      ),
     create: (data: { nome: string; tipo_documento: string; documento: string; telefone: string; email: string }) =>
       request<{ id: number }>('/api/v1/clientes', { method: 'POST', body: JSON.stringify(data) }),
+    update: (id: number, data: { nome: string; tipo_documento: string; documento: string; telefone: string; email: string }) =>
+      request<{ id: number; status: string }>(`/api/v1/clientes/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+    historico: (id: number, limit = 50) =>
+      request<{
+        cliente: { id: number; nome: string; tipo_documento: string; documento: string; telefone: string; email: string; created_at: string };
+        resumo: {
+          total_visitas: number;
+          encerradas: number;
+          nao_compareceu: number;
+          tme_medio_min: number;
+          tma_medio_min: number;
+          ultimo_atendimento?: string;
+        };
+        items: {
+          id: number;
+          senha: string;
+          unidade: string;
+          servico: string;
+          prioridade: string;
+          atendente: string;
+          local: string;
+          status: string;
+          data_chegada: string;
+          data_fim?: string;
+          espera_min?: number;
+          atendimento_min?: number;
+          observacao: string;
+        }[];
+      }>(`/api/v1/clientes/${id}/historico?limit=${limit}`),
+    downloadHistoricoCSV: async (id: number) => {
+      const token = getToken();
+      const res = await fetch(`/api/v1/clientes/${id}/historico.csv`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `historico_cliente_${id}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    },
   },
 
   agendamentos: {

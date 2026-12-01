@@ -111,10 +111,15 @@ func main() {
 		r.With(middleware.RequirePermission("atendimento", "editar")).Patch("/api/v1/atendimento/{id}/reclassificar", h.ReclassifyTicket)
 		r.With(middleware.RequirePermission("atendimento", "editar")).Post("/api/v1/atendimento/{id}/desfazer", h.UndoTicket)
 		r.With(middleware.RequirePermission("atendimento", "editar")).Patch("/api/v1/atendimento/{id}/status", h.UpdateTicketStatus)
+		r.With(middleware.RequirePermission("atendimento", "editar")).Patch("/api/v1/atendimento/{id}/observacao", h.SaveTicketObservacao)
+		r.With(middleware.RequirePermission("atendimento", "visualizar")).Get("/api/v1/atendimento/minhas-metricas", h.OperatorDailyMetrics)
 
-		// Clientes
+		// Clientes 360°
 		r.With(middleware.RequirePermission("atendimento", "visualizar")).Get("/api/v1/clientes", h.ListClientes)
 		r.With(middleware.RequirePermission("atendimento", "criar")).Post("/api/v1/clientes", h.CreateCliente)
+		r.With(middleware.RequirePermission("atendimento", "editar")).Put("/api/v1/clientes/{id}", h.UpdateCliente)
+		r.With(middleware.RequirePermission("atendimento", "visualizar")).Get("/api/v1/clientes/{id}/historico", h.GetClienteHistorico)
+		r.With(middleware.RequirePermission("atendimento", "visualizar")).Get("/api/v1/clientes/{id}/historico.csv", h.ExportClienteHistoricoCSV)
 
 		// Agendamentos (desativados temporariamente)
 		// r.With(middleware.RequirePermission("triagem", "visualizar")).Get("/api/v1/agendamentos", h.ListAgendamentos)
@@ -135,6 +140,7 @@ func main() {
 		r.With(middleware.RequirePermission("configuracoes", "editar")).Put("/api/v1/configuracoes/{chave}", h.UpdateConfiguracao)
 		r.With(middleware.RequirePermission("configuracoes", "editar")).Post("/api/v1/configuracoes/active-directory/testar", h.TestLDAPConnection)
 		r.With(middleware.RequirePermission("configuracoes", "visualizar")).Get("/api/v1/auditoria", h.ListAuditLogs)
+		r.With(middleware.RequirePermission("configuracoes", "visualizar")).Get("/api/v1/auditoria/exportar.csv", h.ExportAuditLogsCSV)
 		r.Post("/api/v1/sistema/zerar-senhas-hoje", h.ZerarSenhasHoje)
 		r.Post("/api/v1/sistema/zerar-senhas-tudo", h.ZerarSenhasTudo)
 
@@ -149,6 +155,7 @@ func main() {
 
 		r.With(middleware.RequirePermission("estrutura", "visualizar")).Get("/api/v1/crud/servicos", h.CrudListServicos)
 		r.With(middleware.RequirePermission("estrutura", "criar")).Post("/api/v1/crud/servicos", h.CrudCreateServico)
+		r.With(middleware.RequirePermission("estrutura", "editar")).Put("/api/v1/crud/servicos/{id}", h.CrudUpdateServico)
 		r.With(middleware.RequirePermission("estrutura", "excluir")).Delete("/api/v1/crud/servicos/{id}", h.CrudDeleteServico)
 
 		r.With(middleware.RequirePermission("estrutura", "visualizar")).Get("/api/v1/crud/prioridades", h.CrudListPrioridades)

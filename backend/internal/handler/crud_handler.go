@@ -112,7 +112,7 @@ func (h *APIHandler) CrudDeleteSetor(w http.ResponseWriter, r *http.Request) {
 // --- Serviços ---
 
 func (h *APIHandler) CrudListServicos(w http.ResponseWriter, r *http.Request) {
-	rows, err := h.pool.Query(r.Context(), `SELECT id, setor_id, nome, sigla, descricao, ativo FROM servicos ORDER BY nome`)
+	rows, err := h.pool.Query(r.Context(), `SELECT id, setor_id, nome, sigla, descricao, sla_espera_min, sla_atendimento_min, ativo FROM servicos ORDER BY nome`)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
@@ -121,7 +121,7 @@ func (h *APIHandler) CrudListServicos(w http.ResponseWriter, r *http.Request) {
 	items := []domain.Servico{}
 	for rows.Next() {
 		var sv domain.Servico
-		_ = rows.Scan(&sv.ID, &sv.SetorID, &sv.Nome, &sv.Sigla, &sv.Descricao, &sv.Ativo)
+		_ = rows.Scan(&sv.ID, &sv.SetorID, &sv.Nome, &sv.Sigla, &sv.Descricao, &sv.SLAEsperaMin, &sv.SLAAtendimentoMin, &sv.Ativo)
 		items = append(items, sv)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
@@ -129,27 +129,86 @@ func (h *APIHandler) CrudListServicos(w http.ResponseWriter, r *http.Request) {
 
 func (h *APIHandler) CrudCreateServico(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		SetorID   *int   `json:"setor_id"`
-		Nome      string `json:"nome"`
-		Sigla     string `json:"sigla"`
-		Descricao string `json:"descricao"`
-		Ativo     bool   `json:"ativo"`
+		SetorID           *int   `json:"setor_id"`
+		Nome              string `json:"nome"`
+		Sigla             string `json:"sigla"`
+		Descricao         string `json:"descricao"`
+		SLAEsperaMin      int    `json:"sla_espera_min"`
+		SLAAtendimentoMin int    `json:"sla_atendimento_min"`
+		Ativo             bool   `json:"ativo"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Nome == "" || body.Sigla == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "nome e sigla são obrigatórios"})
 		return
 	}
+	if body.SLAEsperaMin <= 0 {
+		body.SLAEsperaMin = 15
+	}
+	if body.SLAAtendimentoMin <= 0 {
+		body.SLAAtendimentoMin = 20
+	}
 	var sv domain.Servico
 	err := h.pool.QueryRow(r.Context(),
-		`INSERT INTO servicos (setor_id, nome, sigla, descricao, ativo) VALUES ($1, $2, $3, $4, $5)
-		 RETURNING id, setor_id, nome, sigla, descricao, ativo`,
-		body.SetorID, body.Nome, body.Sigla, body.Descricao, body.Ativo,
-	).Scan(&sv.ID, &sv.SetorID, &sv.Nome, &sv.Sigla, &sv.Descricao, &sv.Ativo)
+		`INSERT INTO servicos (setor_id, nome, sigla, descricao, sla_espera_min, sla_atendimento_min, ativo)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7)
+		 RETURNING id, setor_id, nome, sigla, descricao, sla_espera_min, sla_atendimento_min, ativo`,
+		body.SetorID, body.Nome, body.Sigla, body.Descricao, body.SLAEsperaMin, body.SLAAtendimentoMin, body.Ativo,
+	).Scan(&sv.ID, &sv.SetorID, &sv.Nome, &sv.Sigla, &sv.Descricao, &sv.SLAEsperaMin, &sv.SLAAtendimentoMin, &sv.Ativo)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
 	writeJSON(w, http.StatusCreated, sv)
+}
+
+func (h *APIHandler) CrudUpdateServico(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.Atoi(chi.URLParam(r, "id"))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "id inválido"})
+		return
+	}
+	var body struct {
+		SetorID           *int   `json:"setor_id"`
+		Nome              string `json:"nome"`
+		Sigla             string `json:"sigla"`
+		Descricao         string `json:"descricao"`
+		SLAEsperaMin      int    `json:"sla_espera_min"`
+		SLAAtendimentoMin int    `json:"sla_atendimento_min"`
+		Ativo             *bool  `json:"ativo"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "payload inválido"})
+		return
+	}
+	if body.SLAEsperaMin <= 0 {
+		body.SLAEsperaMin = 15
+	}
+	if body.SLAAtendimentoMin <= 0 {
+		body.SLAAtendimentoMin = 20
+	}
+	ativo := true
+	if body.Ativo != nil {
+		ativo = *body.Ativo
+	}
+	var sv domain.Servico
+	err = h.pool.QueryRow(r.Context(),
+		`UPDATE servicos
+		 SET setor_id = COALESCE($1, setor_id),
+		     nome = COALESCE(NULLIF($2, ''), nome),
+		     sigla = COALESCE(NULLIF($3, ''), sigla),
+		     descricao = $4,
+		     sla_espera_min = $5,
+		     sla_atendimento_min = $6,
+		     ativo = $7
+		 WHERE id = $8
+		 RETURNING id, setor_id, nome, sigla, descricao, sla_espera_min, sla_atendimento_min, ativo`,
+		body.SetorID, body.Nome, body.Sigla, body.Descricao, body.SLAEsperaMin, body.SLAAtendimentoMin, ativo, id,
+	).Scan(&sv.ID, &sv.SetorID, &sv.Nome, &sv.Sigla, &sv.Descricao, &sv.SLAEsperaMin, &sv.SLAAtendimentoMin, &sv.Ativo)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, sv)
 }
 
 func (h *APIHandler) CrudDeleteServico(w http.ResponseWriter, r *http.Request) {

@@ -1,20 +1,22 @@
 import { useEffect, useState } from 'react';
-import { Code2, Search, ShieldCheck, X } from 'lucide-react';
+import { Code2, Download, Search, ShieldCheck, X } from 'lucide-react';
 import { api, type AuditLogItem } from '../api/client';
 
 export function AuditoriaPage() {
   const [logs, setLogs] = useState<AuditLogItem[]>([]);
   const [busca, setBusca] = useState('');
   const [acao, setAcao] = useState('');
+  const [dataIni, setDataIni] = useState('');
+  const [dataFim, setDataFim] = useState('');
   const [selected, setSelected] = useState<AuditLogItem | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  async function carregar(q = busca, act = acao) {
+  async function carregar(q = busca, act = acao, ini = dataIni, fim = dataFim) {
     setLoading(true);
     setError('');
     try {
-      const res = await api.auditoria.list(q, act);
+      const res = await api.auditoria.list(q, act, ini, fim);
       setLogs(res.items);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro ao carregar logs de auditoria');
@@ -24,7 +26,7 @@ export function AuditoriaPage() {
   }
 
   useEffect(() => {
-    carregar('', '');
+    carregar('', '', '', '');
   }, []);
 
   function actionBadge(act: string) {
@@ -38,44 +40,77 @@ export function AuditoriaPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 flex items-center gap-2.5">
-          <ShieldCheck className="h-6 w-6 text-blue-700" /> Logs de Auditoria (LGPD)
-        </h1>
-        <p className="mt-1 text-sm text-slate-500">
-          Registro imutável com assinatura criptográfica SHA-256 das ações críticas do sistema
-        </p>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 flex items-center gap-2.5">
+            <ShieldCheck className="h-6 w-6 text-blue-700" /> Logs de Auditoria (LGPD)
+          </h1>
+          <p className="mt-1 text-sm text-slate-500">
+            Registro imutável com assinatura criptográfica SHA-256 das ações críticas do sistema
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => api.auditoria.downloadCSV(busca, acao, dataIni, dataFim)}
+          className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-emerald-700"
+        >
+          <Download className="h-4 w-4" /> Exportar CSV (LGPD)
+        </button>
       </div>
 
-      <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs">
-        <div className="flex flex-1 min-w-[220px] items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2 focus-within:border-blue-600 focus-within:bg-white">
-          <Search className="h-4 w-4 text-slate-400" />
+      <div className="flex flex-wrap items-end gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs">
+        <div className="flex-1 min-w-[200px]">
+          <label className="mb-1 block text-[11px] font-semibold text-slate-500">Busca</label>
+          <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2 focus-within:border-blue-600 focus-within:bg-white">
+            <Search className="h-4 w-4 text-slate-400" />
+            <input
+              value={busca}
+              onChange={(e) => setBusca(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && carregar()}
+              placeholder="Usuário, modelo ou ID..."
+              className="w-full bg-transparent text-sm focus:outline-none"
+            />
+          </div>
+        </div>
+        <div>
+          <label className="mb-1 block text-[11px] font-semibold text-slate-500">Ação</label>
+          <select
+            value={acao}
+            onChange={(e) => {
+              setAcao(e.target.value);
+              carregar(busca, e.target.value, dataIni, dataFim);
+            }}
+            className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-700"
+          >
+            <option value="">Todas as ações</option>
+            <option value="LOGIN">LOGIN</option>
+            <option value="CREATE">CREATE</option>
+            <option value="UPDATE">UPDATE</option>
+            <option value="CALL">CALL</option>
+            <option value="CALL_SPECIFIC">CALL_SPECIFIC (Fura-Fila)</option>
+            <option value="RECLASSIFY">RECLASSIFY</option>
+            <option value="RESET_TODAY">RESET_TODAY</option>
+            <option value="RESET_ALL">RESET_ALL</option>
+          </select>
+        </div>
+        <div>
+          <label className="mb-1 block text-[11px] font-semibold text-slate-500">De</label>
           <input
-            value={busca}
-            onChange={(e) => setBusca(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && carregar()}
-            placeholder="Filtrar por usuário, modelo ou ID..."
-            className="w-full bg-transparent text-sm focus:outline-none"
+            type="date"
+            value={dataIni}
+            onChange={(e) => setDataIni(e.target.value)}
+            className="rounded-xl border border-slate-200 px-3 py-2 text-sm"
           />
         </div>
-        <select
-          value={acao}
-          onChange={(e) => {
-            setAcao(e.target.value);
-            carregar(busca, e.target.value);
-          }}
-          className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-700"
-        >
-          <option value="">Todas as ações</option>
-          <option value="LOGIN">LOGIN</option>
-          <option value="CREATE">CREATE</option>
-          <option value="UPDATE">UPDATE</option>
-          <option value="CALL">CALL</option>
-          <option value="CALL_SPECIFIC">CALL_SPECIFIC (Fura-Fila)</option>
-          <option value="RECLASSIFY">RECLASSIFY</option>
-          <option value="RESET_TODAY">RESET_TODAY</option>
-          <option value="RESET_ALL">RESET_ALL</option>
-        </select>
+        <div>
+          <label className="mb-1 block text-[11px] font-semibold text-slate-500">Até</label>
+          <input
+            type="date"
+            value={dataFim}
+            onChange={(e) => setDataFim(e.target.value)}
+            className="rounded-xl border border-slate-200 px-3 py-2 text-sm"
+          />
+        </div>
         <button
           onClick={() => carregar()}
           disabled={loading}

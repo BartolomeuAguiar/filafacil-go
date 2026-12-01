@@ -4,14 +4,19 @@ import {
   BellRing,
   CheckCircle,
   Clock,
+  FileText,
   Headset,
+  History,
+  Keyboard,
   Layers,
   Lock,
   Play,
   Power,
   RefreshCw,
   RotateCcw,
+  Save,
   SlidersHorizontal,
+  Timer,
   TrendingUp,
   User as UserIcon,
   Wifi,
@@ -22,6 +27,13 @@ import {
 } from 'lucide-react';
 import { api, type Atendimento, type Prioridade, type Servico, type SessaoAtendimento, type TipoLocal, type User } from '../api/client';
 import { useQueueRealtime } from '../hooks/useQueueRealtime';
+
+function formatElapsed(sec: number): string {
+  const s = Math.max(0, Math.floor(sec));
+  const mm = Math.floor(s / 60);
+  const ss = s % 60;
+  return `${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}`;
+}
 
 export function AtendimentoPage({ user }: { user: User }) {
   const [sessao, setSessao] = useState<SessaoAtendimento | null>(null);
@@ -44,6 +56,15 @@ export function AtendimentoPage({ user }: { user: User }) {
   const [loading, setLoading] = useState(false);
   const [inicializado, setInicializado] = useState(false);
   const requestSeqRef = useRef(0);
+
+  // Pillar 3: Produtividade na Mesa (Observação, Cronômetro, Histórico do Cidadão, Métricas do Dia)
+  const [observacao, setObservacao] = useState('');
+  const [savingObs, setSavingObs] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [minhasMetricas, setMinhasMetricas] = useState<{ encerradas_hoje: number; nao_compareceu_hoje: number; tma_medio_min: number } | null>(null);
+  const [showClienteHist, setShowClienteHist] = useState(false);
+  const [clienteHist, setClienteHist] = useState<{ id: number; senha: string; servico: string; status: string; data_chegada: string; observacao: string }[]>([]);
+  const lastLoadedTicketIdRef = useRef<number | null>(null);
 
   // Modal de Chamada Específica (Fura-Fila com justificativa obrigatória)
   const [furaFilaTarget, setFuraFilaTarget] = useState<Atendimento | null>(null);
@@ -85,21 +106,34 @@ export function AtendimentoPage({ user }: { user: User }) {
   const carregarDados = useCallback(async () => {
     const seq = ++requestSeqRef.current;
     try {
-      const [s, f, h] = await Promise.all([
+      const [s, f, h, m] = await Promise.all([
         api.sessao.get(),
         api.filaEspera(user.unidade_id || 1),
         api.historicoOperador(),
+        api.minhasMetricas().catch(() => null),
       ]);
       if (seq !== requestSeqRef.current) return;
       const ticketAtivo = s.active_ticket ?? null;
       setSessao(s.session);
       setAtual(ticketAtivo);
-      if (!ticketAtivo) {
+      if (ticketAtivo) {
+        if (lastLoadedTicketIdRef.current !== ticketAtivo.id) {
+          lastLoadedTicketIdRef.current = ticketAtivo.id;
+          setObservacao(ticketAtivo.observacao || '');
+          setShowClienteHist(false);
+          setClienteHist([]);
+        }
+      } else {
+        lastLoadedTicketIdRef.current = null;
+        setObservacao('');
         setShowTransfer(false);
         setShowReclassificar(false);
+        setShowClienteHist(false);
+        setClienteHist([]);
       }
       setFila(f.items);
       setHistorico(h.items);
+      if (m) setMinhasMetricas(m);
     } catch {
       // ignora erro transitório
     } finally {
@@ -110,6 +144,23 @@ export function AtendimentoPage({ user }: { user: User }) {
   }, [user.unidade_id]);
 
   const { connected: wsConnected } = useQueueRealtime(carregarDados, user.unidade_id || 1);
+
+  // Cronômetro ao vivo (1s) enquanto houver senha ativa
+  useEffect(() => {
+    if (!atual) return;
+    setNowMs(Date.now());
+    const id = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [atual]);
+
+  // Carrega histórico rápido do cidadão quando expandido
+  useEffect(() => {
+    if (!showClienteHist || !atual?.cliente_id) return;
+    api.clientes
+      .historico(atual.cliente_id, 6)
+      .then((res) => setClienteHist(res.items.filter((i) => i.id !== atual.id).slice(0, 5)))
+      .catch(() => setClienteHist([]));
+  }, [showClienteHist, atual?.cliente_id, atual?.id]);
 
   useEffect(() => {
     api.catalogos().then((c) => {
@@ -156,7 +207,7 @@ export function AtendimentoPage({ user }: { user: User }) {
   }
 
   async function chamarProximo() {
-    if (atual) return;
+    if (atual || !sessao || loading) return;
     setLoading(true);
     setMsg('');
     requestSeqRef.current++;
@@ -165,7 +216,9 @@ export function AtendimentoPage({ user }: { user: User }) {
       if (res.empty) {
         showNotice(res.message || 'Fila vazia.', 'warning');
       } else {
+        lastLoadedTicketIdRef.current = res.id;
         setAtual(res);
+        setObservacao(res.observacao || '');
         showNotice(`Senha ${res.senha} chamada no painel.`, 'success');
         await carregarDados();
       }
@@ -194,7 +247,9 @@ export function AtendimentoPage({ user }: { user: User }) {
     requestSeqRef.current++;
     try {
       const res = await api.chamarEspecifico(furaFilaTarget.id, { justificativa: just });
+      lastLoadedTicketIdRef.current = res.id;
       setAtual(res);
+      setObservacao(res.observacao || '');
       setFuraFilaTarget(null);
       setFuraFilaJustificativa('');
       showNotice(`Senha ${res.senha} chamada especificamente no painel.`, 'success');
@@ -206,17 +261,34 @@ export function AtendimentoPage({ user }: { user: User }) {
     }
   }
 
-  async function mudarStatus(status: string) {
+  async function salvarObsManual() {
     if (!atual) return;
+    setSavingObs(true);
+    try {
+      const updated = await api.salvarObservacao(atual.id, observacao.trim());
+      setAtual(updated);
+      showNotice('Observação salva no atendimento.', 'success');
+    } catch (err) {
+      showNotice(err instanceof Error ? err.message : 'Erro ao salvar observação', 'warning');
+    } finally {
+      setSavingObs(false);
+    }
+  }
+
+  async function mudarStatus(status: string) {
+    if (!atual || loading) return;
     const senhaAtual = atual.senha;
     setLoading(true);
     setMsg('');
     requestSeqRef.current++;
     try {
-      const updated = await api.atualizarStatus(atual.id, status);
+      const updated = await api.atualizarStatus(atual.id, status, observacao.trim());
       if (status === 'encerrada' || status === 'nao_compareceu' || status === 'cancelada') {
+        lastLoadedTicketIdRef.current = null;
         setAtual(null);
+        setObservacao('');
         setShowTransfer(false);
+        setShowReclassificar(false);
         if (status === 'encerrada') {
           showNotice(`Atendimento da senha ${senhaAtual} encerrado com sucesso.`, 'success');
         } else if (status === 'nao_compareceu') {
@@ -238,6 +310,29 @@ export function AtendimentoPage({ user }: { user: User }) {
     }
   }
 
+  // Atalhos de teclado: Alt+C (Chamar), Alt+I (Iniciar), Alt+E (Encerrar), Alt+R (Rechamar)
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (!e.altKey || e.ctrlKey || e.metaKey) return;
+      const key = e.key.toLowerCase();
+      if (key === 'c' && sessao && !atual && !loading) {
+        e.preventDefault();
+        chamarProximo();
+      } else if (key === 'i' && atual?.status === 'chamada' && !loading) {
+        e.preventDefault();
+        mudarStatus('em_atendimento');
+      } else if (key === 'e' && atual && !loading) {
+        e.preventDefault();
+        mudarStatus('encerrada');
+      } else if (key === 'r' && atual?.status === 'chamada' && !loading) {
+        e.preventDefault();
+        mudarStatus('chamada');
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
+
   async function transferir() {
     if (!atual || !transferServicoId) return;
     const senhaAtual = atual.senha;
@@ -246,7 +341,9 @@ export function AtendimentoPage({ user }: { user: User }) {
     requestSeqRef.current++;
     try {
       await api.transferir(atual.id, transferServicoId);
+      lastLoadedTicketIdRef.current = null;
       setAtual(null);
+      setObservacao('');
       setShowTransfer(false);
       setShowReclassificar(false);
       showNotice(`Senha ${senhaAtual} transferida com sucesso.`, 'success');
@@ -293,6 +390,19 @@ export function AtendimentoPage({ user }: { user: User }) {
     }
   }
 
+  // Cálculo do cronômetro ao vivo
+  const waitSec = atual
+    ? Math.max(
+        0,
+        ((atual.data_chamada ? new Date(atual.data_chamada).getTime() : nowMs) - new Date(atual.data_chegada).getTime()) /
+          1000,
+      )
+    : 0;
+  const serviceRefIso = atual?.data_inicio || atual?.data_chamada;
+  const serviceSec = atual && serviceRefIso ? Math.max(0, (nowMs - new Date(serviceRefIso).getTime()) / 1000) : 0;
+  const slaAtendMin = atual?.sla_atendimento_min || 20;
+  const serviceOverSLA = serviceSec / 60 > slaAtendMin;
+
   const filaAgrupada = (() => {
     const map = new Map<string, Atendimento[]>();
     for (const item of fila) {
@@ -306,6 +416,7 @@ export function AtendimentoPage({ user }: { user: User }) {
 
   const renderFilaRow = (item: Atendimento) => {
     const espera = item.tempo_espera_min ?? 0;
+    const metaSLA = item.sla_espera_min || 15;
     const pts = item.prioridade_dinamica ?? item.prioridade_peso ?? 0;
     return (
       <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
@@ -330,9 +441,9 @@ export function AtendimentoPage({ user }: { user: User }) {
             <TrendingUp className="h-3 w-3 text-blue-700" /> {pts} pts
           </span>
           <span
-            title="Tempo de espera na fila"
+            title={`Tempo de espera (Meta SLA: ${metaSLA}m)`}
             className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
-              espera > 15 ? 'bg-rose-50 text-rose-700 border border-rose-200/70' : 'bg-slate-100 text-slate-600'
+              espera > metaSLA ? 'bg-rose-50 text-rose-700 border border-rose-200/70' : 'bg-slate-100 text-slate-600'
             }`}
           >
             <Clock className="h-3 w-3" /> {espera}m
@@ -368,9 +479,18 @@ export function AtendimentoPage({ user }: { user: User }) {
               {wsConnected ? 'Ao Vivo' : 'Reconectando'}
             </span>
           </div>
-          <p className="mt-1 text-sm text-slate-500">
-            Atendente: <span className="font-semibold text-slate-700">{user.nome_atendimento || user.username}</span>
-          </p>
+          <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-slate-500">
+            <span>
+              Atendente: <strong className="text-slate-700">{user.nome_atendimento || user.username}</strong>
+            </span>
+            {minhasMetricas && (
+              <span className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-0.5 font-medium text-slate-600 tabular-nums">
+                Hoje: <strong className="text-emerald-700">{minhasMetricas.encerradas_hoje} atendidos</strong>
+                <span className="text-slate-300">•</span>
+                TMA <strong className="text-slate-800">{minhasMetricas.tma_medio_min.toFixed(1)} min</strong>
+              </span>
+            )}
+          </div>
         </div>
 
         {sessao ? (
@@ -381,6 +501,7 @@ export function AtendimentoPage({ user }: { user: User }) {
             <button
               onClick={chamarProximo}
               disabled={!inicializado || loading || !!atual}
+              title="Atalho: Alt+C"
               className="inline-flex items-center gap-2 rounded-xl bg-blue-700 px-4 py-2 text-sm font-semibold text-white shadow-xs transition hover:bg-blue-800 disabled:opacity-45"
             >
               <BellRing className="h-4 w-4" /> Chamar Próximo
@@ -451,7 +572,6 @@ export function AtendimentoPage({ user }: { user: User }) {
             atual.status === 'em_atendimento' ? 'border-blue-200' : 'border-amber-200'
           }`}
         >
-          {/* Left status bar */}
           <div
             className={`absolute inset-y-0 left-0 w-1.5 ${
               atual.status === 'em_atendimento' ? 'bg-blue-700' : 'bg-amber-500'
@@ -460,15 +580,35 @@ export function AtendimentoPage({ user }: { user: User }) {
 
           <div className="flex flex-wrap items-start justify-between gap-6 pl-2">
             <div className="space-y-2">
-              <span
-                className={`inline-flex items-center rounded-full px-3 py-1 text-xs font-bold uppercase tracking-wide ${
-                  atual.status === 'em_atendimento'
-                    ? 'bg-blue-50 text-blue-800 border border-blue-200'
-                    : 'bg-amber-50 text-amber-800 border border-amber-200'
-                }`}
-              >
-                {atual.status === 'em_atendimento' ? 'Em Atendimento' : 'Chamada — Aguardando cidadão'}
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <span
+                  className={`inline-flex items-center rounded-full px-3 py-1 text-xs font-bold uppercase tracking-wide ${
+                    atual.status === 'em_atendimento'
+                      ? 'bg-blue-50 text-blue-800 border border-blue-200'
+                      : 'bg-amber-50 text-amber-800 border border-amber-200'
+                  }`}
+                >
+                  {atual.status === 'em_atendimento' ? 'Em Atendimento' : 'Chamada — Aguardando cidadão'}
+                </span>
+
+                {/* Cronômetros ao vivo */}
+                <span
+                  title="Tempo que o cidadão aguardou na fila"
+                  className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 font-mono text-xs font-semibold text-slate-600 tabular-nums"
+                >
+                  <Clock className="h-3.5 w-3.5 text-slate-400" /> Espera {formatElapsed(waitSec)}
+                </span>
+                <span
+                  title={`Tempo no guichê (Meta: ${slaAtendMin} min)`}
+                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 font-mono text-xs font-bold tabular-nums ${
+                    serviceOverSLA
+                      ? 'border-rose-200 bg-rose-50 text-rose-700'
+                      : 'border-blue-200 bg-blue-50 text-blue-800'
+                  }`}
+                >
+                  <Timer className="h-3.5 w-3.5" /> {atual.status === 'em_atendimento' ? 'Atendendo' : 'Chamado há'} {formatElapsed(serviceSec)}
+                </span>
+              </div>
 
               <div className="flex flex-wrap items-baseline gap-3">
                 <h2 className="font-mono text-5xl font-extrabold tracking-tight text-slate-900">{atual.senha}</h2>
@@ -478,9 +618,20 @@ export function AtendimentoPage({ user }: { user: User }) {
               </div>
 
               {atual.cliente_nome && (
-                <p className="flex items-center gap-1.5 text-base font-bold text-slate-800">
-                  <UserIcon className="h-4 w-4 text-slate-400" /> {atual.cliente_nome}
-                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="flex items-center gap-1.5 text-base font-bold text-slate-800">
+                    <UserIcon className="h-4 w-4 text-slate-400" /> {atual.cliente_nome}
+                  </p>
+                  {atual.cliente_id && (
+                    <button
+                      type="button"
+                      onClick={() => setShowClienteHist((v) => !v)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700 hover:bg-blue-100"
+                    >
+                      <History className="h-3 w-3" /> {showClienteHist ? 'Ocultar histórico' : 'Últimos atendimentos'}
+                    </button>
+                  )}
+                </div>
               )}
 
               <p className="text-sm text-slate-600">
@@ -492,12 +643,12 @@ export function AtendimentoPage({ user }: { user: User }) {
 
             {/* Action Groups: Primary workflow vs Secondary tools */}
             <div className="flex flex-col items-stretch sm:items-end gap-3">
-              {/* Primary Controls */}
               <div className="flex flex-wrap gap-2">
                 {atual.status === 'chamada' && (
                   <button
                     onClick={() => mudarStatus('em_atendimento')}
                     disabled={loading}
+                    title="Atalho: Alt+I"
                     className="inline-flex items-center gap-2 rounded-xl bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-blue-800 disabled:opacity-50"
                   >
                     <Play className="h-4 w-4" /> Iniciar Atendimento
@@ -506,6 +657,7 @@ export function AtendimentoPage({ user }: { user: User }) {
                 <button
                   onClick={() => mudarStatus('encerrada')}
                   disabled={loading}
+                  title="Atalho: Alt+E"
                   className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-emerald-700 disabled:opacity-50"
                 >
                   <CheckCircle className="h-4 w-4" /> Encerrar Atendimento
@@ -521,12 +673,12 @@ export function AtendimentoPage({ user }: { user: User }) {
                 )}
               </div>
 
-              {/* Secondary Controls */}
               <div className="flex flex-wrap gap-2">
                 {atual.status === 'chamada' && (
                   <button
                     onClick={() => mudarStatus('chamada')}
                     disabled={loading}
+                    title="Atalho: Alt+R"
                     className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 disabled:opacity-50"
                   >
                     <RefreshCw className="h-3.5 w-3.5" /> Rechamar no Painel
@@ -565,6 +717,56 @@ export function AtendimentoPage({ user }: { user: User }) {
                 </button>
               </div>
             </div>
+          </div>
+
+          {/* Histórico Rápido do Cidadão */}
+          {showClienteHist && atual.cliente_id && (
+            <div className="ml-2 rounded-xl border border-blue-100 bg-blue-50/40 p-4 space-y-2">
+              <p className="text-xs font-bold text-blue-900">Histórico recente de {atual.cliente_nome}</p>
+              {clienteHist.length === 0 ? (
+                <p className="text-xs text-slate-500">Primeiro atendimento registrado para este cidadão.</p>
+              ) : (
+                <div className="divide-y divide-blue-100/70 text-xs">
+                  {clienteHist.map((h) => (
+                    <div key={h.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <span className="font-mono font-bold text-slate-900 mr-2">{h.senha}</span>
+                        <span className="font-semibold text-slate-700">{h.servico}</span>
+                        <span className="ml-2 text-slate-500">({formatStatusLabel(h.status)})</span>
+                        {h.observacao && <p className="text-slate-600 mt-0.5">Obs: {h.observacao}</p>}
+                      </div>
+                      <span className="text-[11px] text-slate-400 tabular-nums">
+                        {new Date(h.data_chegada).toLocaleDateString('pt-BR')}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Campo de Observação / Desfecho do Atendimento */}
+          <div className="ml-2 rounded-xl border border-slate-200/80 bg-slate-50/70 p-3.5 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <label className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700">
+                <FileText className="h-3.5 w-3.5 text-slate-400" /> Observação / Desfecho do Atendimento
+              </label>
+              <button
+                type="button"
+                onClick={salvarObsManual}
+                disabled={savingObs}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+              >
+                <Save className="h-3 w-3" /> {savingObs ? 'Salvando...' : 'Salvar nota'}
+              </button>
+            </div>
+            <textarea
+              rows={2}
+              value={observacao}
+              onChange={(e) => setObservacao(e.target.value)}
+              placeholder="Ex: Protocolo nº 4521 entregue, pendência orientada... (salvo automaticamente ao encerrar)"
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none"
+            />
           </div>
 
           {showReclassificar && (
@@ -631,7 +833,7 @@ export function AtendimentoPage({ user }: { user: User }) {
               <p className="text-xs text-slate-500 mt-0.5">
                 {sessao
                   ? fila.length > 0
-                    ? `Há ${fila.length} senha(s) aguardando na sua fila. Clique em "Chamar Próximo" para iniciar.`
+                    ? `Há ${fila.length} senha(s) aguardando na sua fila. Pressione Alt+C ou clique em "Chamar Próximo".`
                     : 'Não há senhas aguardando no momento. A lista atualiza automaticamente.'
                   : 'Selecione o tipo e número do local acima e clique em "Abrir Local" para começar a chamar senhas.'}
               </p>
@@ -648,6 +850,17 @@ export function AtendimentoPage({ user }: { user: User }) {
           )}
         </section>
       )}
+
+      {/* Legenda discreta de atalhos */}
+      <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-400">
+        <span className="inline-flex items-center gap-1 font-semibold text-slate-500">
+          <Keyboard className="h-3.5 w-3.5" /> Atalhos:
+        </span>
+        <span><kbd className="rounded bg-white border border-slate-200 px-1.5 py-0.5 font-mono text-slate-600">Alt+C</kbd> Chamar Próximo</span>
+        <span><kbd className="rounded bg-white border border-slate-200 px-1.5 py-0.5 font-mono text-slate-600">Alt+I</kbd> Iniciar</span>
+        <span><kbd className="rounded bg-white border border-slate-200 px-1.5 py-0.5 font-mono text-slate-600">Alt+E</kbd> Encerrar</span>
+        <span><kbd className="rounded bg-white border border-slate-200 px-1.5 py-0.5 font-mono text-slate-600">Alt+R</kbd> Rechamar</span>
+      </div>
 
       {/* Waiting Queue & Operator History */}
       <div className="grid gap-6 lg:grid-cols-2">

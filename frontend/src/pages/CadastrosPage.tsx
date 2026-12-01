@@ -38,6 +38,8 @@ export function CadastrosPage() {
   const [setorId, setSetorId] = useState<number | undefined>(undefined);
   const [peso, setPeso] = useState(0);
   const [corHex, setCorHex] = useState('#2563EB');
+  const [slaEsperaMin, setSlaEsperaMin] = useState(15);
+  const [slaAtendimentoMin, setSlaAtendimentoMin] = useState(20);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [roleId, setRoleId] = useState<number | undefined>(undefined);
@@ -104,7 +106,15 @@ export function CadastrosPage() {
       } else if (tab === 'setores') {
         await api.crud.createSetor({ unidade_id: unidadeId, nome, ativo: true });
       } else if (tab === 'servicos') {
-        await api.crud.createServico({ setor_id: setorId, nome, sigla: codigo.toUpperCase(), descricao: '', ativo: true });
+        await api.crud.createServico({
+          setor_id: setorId,
+          nome,
+          sigla: codigo.toUpperCase(),
+          descricao: '',
+          sla_espera_min: slaEsperaMin,
+          sla_atendimento_min: slaAtendimentoMin,
+          ativo: true,
+        });
       } else if (tab === 'tipos_local') {
         await api.crud.createTipoLocal({ nome });
       } else if (tab === 'prioridades') {
@@ -132,6 +142,24 @@ export function CadastrosPage() {
       await carregarTudo();
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Erro ao salvar', 'error');
+    }
+  }
+
+  async function atualizarSLAServico(sv: Servico & { ativo: boolean }, nextEspera: number, nextAtend: number) {
+    try {
+      await api.crud.updateServico(sv.id, {
+        setor_id: sv.setor_id,
+        nome: sv.nome,
+        sigla: sv.sigla,
+        descricao: sv.descricao,
+        sla_espera_min: Math.max(1, nextEspera),
+        sla_atendimento_min: Math.max(1, nextAtend),
+        ativo: sv.ativo,
+      });
+      notify(`Metas de SLA do serviço "${sv.nome}" atualizadas.`, 'success');
+      await carregarTudo();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Erro ao atualizar SLA do serviço', 'error');
     }
   }
 
@@ -368,12 +396,36 @@ export function CadastrosPage() {
                 </div>
               )}
               {tab === 'servicos' && (
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-600">Setor</label>
-                  <select value={setorId ?? ''} onChange={(e) => setSetorId(Number(e.target.value))} className="rounded-lg border border-slate-300 px-3 py-2 text-sm">
-                    {setores.map((s) => <option key={s.id} value={s.id}>{s.nome}</option>)}
-                  </select>
-                </div>
+                <>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-slate-600">Setor</label>
+                    <select value={setorId ?? ''} onChange={(e) => setSetorId(Number(e.target.value))} className="rounded-lg border border-slate-300 px-3 py-2 text-sm">
+                      {setores.map((s) => <option key={s.id} value={s.id}>{s.nome}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-slate-600">SLA Espera (min)</label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={240}
+                      value={slaEsperaMin}
+                      onChange={(e) => setSlaEsperaMin(Number(e.target.value))}
+                      className="w-28 rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-slate-600">SLA Atend. (min)</label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={240}
+                      value={slaAtendimentoMin}
+                      onChange={(e) => setSlaAtendimentoMin(Number(e.target.value))}
+                      className="w-28 rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    />
+                  </div>
+                </>
               )}
               {tab === 'prioridades' && (
                 <>
@@ -505,9 +557,50 @@ export function CadastrosPage() {
               </div>
             ))}
             {tab === 'servicos' && servicos.map((sv) => (
-              <div key={sv.id} className="flex items-center justify-between py-3">
-                <div><span className="font-mono text-xs font-bold bg-blue-50 text-blue-700 px-2 py-0.5 rounded mr-2">{sv.sigla}</span><span className="font-semibold">{sv.nome}</span></div>
-                <button onClick={() => handleDelete('servicos', sv.id)} className="text-rose-600 hover:text-rose-800"><Trash2 className="h-4 w-4" /></button>
+              <div key={sv.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                <div>
+                  <span className="font-mono text-xs font-bold bg-blue-50 text-blue-700 px-2 py-0.5 rounded mr-2">{sv.sigla}</span>
+                  <span className="font-semibold text-slate-900">{sv.nome}</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <label className="inline-flex items-center gap-1 text-slate-500">
+                    SLA Espera:
+                    <input
+                      type="number"
+                      min={1}
+                      max={240}
+                      defaultValue={sv.sla_espera_min || 15}
+                      onBlur={(e) => {
+                        const v = Number(e.target.value);
+                        if (v > 0 && v !== (sv.sla_espera_min || 15)) {
+                          atualizarSLAServico(sv, v, sv.sla_atendimento_min || 20);
+                        }
+                      }}
+                      className="w-16 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-center font-mono font-semibold text-slate-800 focus:bg-white"
+                    />
+                    min
+                  </label>
+                  <label className="inline-flex items-center gap-1 text-slate-500">
+                    SLA Atend.:
+                    <input
+                      type="number"
+                      min={1}
+                      max={240}
+                      defaultValue={sv.sla_atendimento_min || 20}
+                      onBlur={(e) => {
+                        const v = Number(e.target.value);
+                        if (v > 0 && v !== (sv.sla_atendimento_min || 20)) {
+                          atualizarSLAServico(sv, sv.sla_espera_min || 15, v);
+                        }
+                      }}
+                      className="w-16 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-center font-mono font-semibold text-slate-800 focus:bg-white"
+                    />
+                    min
+                  </label>
+                  <button onClick={() => handleDelete('servicos', sv.id)} className="ml-2 text-rose-600 hover:text-rose-800" title="Excluir serviço">
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
               </div>
             ))}
             {tab === 'tipos_local' && tiposLocal.map((tl) => (

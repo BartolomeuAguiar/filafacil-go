@@ -218,15 +218,19 @@ func ctxOrBg(r *http.Request) interface{ Deadline() (time.Time, bool); Done() <-
 func (h *APIHandler) ListAuditLogs(w http.ResponseWriter, r *http.Request) {
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
 	action := strings.TrimSpace(strings.ToUpper(r.URL.Query().Get("action")))
+	dataIni := strings.TrimSpace(r.URL.Query().Get("data_inicio"))
+	dataFim := strings.TrimSpace(r.URL.Query().Get("data_fim"))
 
 	rows, err := h.pool.Query(r.Context(),
 		`SELECT id, user_id, username, action, model_name, object_id, payload, hash_integridade, created_at
 		 FROM audit_logs
 		 WHERE ($1 = '' OR username ILIKE '%' || $1 || '%' OR model_name ILIKE '%' || $1 || '%' OR object_id ILIKE '%' || $1 || '%')
 		   AND ($2 = '' OR UPPER(action) = $2)
+		   AND ($3 = '' OR created_at::date >= $3::date)
+		   AND ($4 = '' OR created_at::date <= $4::date)
 		 ORDER BY id DESC
 		 LIMIT 200`,
-		q, action,
+		q, action, dataIni, dataFim,
 	)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})

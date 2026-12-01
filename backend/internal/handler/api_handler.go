@@ -291,11 +291,15 @@ func (h *APIHandler) UpdateTicketStatus(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	var body struct {
-		Status domain.TicketStatus `json:"status"`
+		Status     domain.TicketStatus `json:"status"`
+		Observacao *string             `json:"observacao"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "payload inválido"})
 		return
+	}
+	if body.Observacao != nil {
+		_, _ = h.pool.Exec(r.Context(), `UPDATE atendimentos SET observacao = $1 WHERE id = $2`, *body.Observacao, id)
 	}
 	ticket, err := h.queue.UpdateStatus(r.Context(), id, body.Status, u.ID)
 	if err != nil {
@@ -317,6 +321,56 @@ func (h *APIHandler) UpdateTicketStatus(w http.ResponseWriter, r *http.Request) 
 		h.hub.Broadcast(domain.PainelEvent{Type: "fila_atualizada", UnidadeID: ticket.UnidadeID})
 	}
 	writeJSON(w, http.StatusOK, ticket)
+}
+
+func (h *APIHandler) SaveTicketObservacao(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "id inválido"})
+		return
+	}
+	var body struct {
+		Observacao string `json:"observacao"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "payload inválido"})
+		return
+	}
+	if _, err := h.pool.Exec(r.Context(), `UPDATE atendimentos SET observacao = $1 WHERE id = $2`, body.Observacao, id); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	ticket, err := h.queue.GetByID(r.Context(), id)
+	if err != nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "atendimento não encontrado"})
+		return
+	}
+	writeJSON(w, http.StatusOK, ticket)
+}
+
+func (h *APIHandler) OperatorDailyMetrics(w http.ResponseWriter, r *http.Request) {
+	u := middleware.CurrentUser(r)
+	var encerradas, naoCompareceu int
+	var tmaMin float64
+	err := h.pool.QueryRow(r.Context(),
+		`SELECT
+			COUNT(*) FILTER (WHERE status = 'encerrada'),
+			COUNT(*) FILTER (WHERE status = 'nao_compareceu'),
+			COALESCE(AVG(EXTRACT(EPOCH FROM (data_fim - COALESCE(data_inicio, data_chamada))) / 60.0)
+				FILTER (WHERE status = 'encerrada' AND data_fim IS NOT NULL AND COALESCE(data_inicio, data_chamada) IS NOT NULL), 0)
+		 FROM atendimentos
+		 WHERE atendente_id = $1 AND data_chegada::date = CURRENT_DATE`,
+		u.ID,
+	).Scan(&encerradas, &naoCompareceu, &tmaMin)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"encerradas_hoje":     encerradas,
+		"nao_compareceu_hoje": naoCompareceu,
+		"tma_medio_min":       round1(tmaMin),
+	})
 }
 
 func (h *APIHandler) PainelSnapshot(w http.ResponseWriter, r *http.Request) {
