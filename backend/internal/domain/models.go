@@ -37,6 +37,7 @@ type User struct {
 	RoleID            *int               `json:"role_id"`
 	RoleNome          string             `json:"role_nome,omitempty"`
 	UnidadeID         *int               `json:"unidade_id"`
+	UnidadeNome       string             `json:"unidade_nome,omitempty"`
 	IsSuperuser       bool               `json:"is_superuser"`
 	Ativo             bool               `json:"ativo"`
 	UltimoNumeroLocal string             `json:"ultimo_numero_local"`

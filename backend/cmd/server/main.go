@@ -141,10 +141,15 @@ func main() {
 		r.With(middleware.RequirePermission("estrutura", "criar")).Post("/api/v1/crud/prioridades", h.CrudCreatePrioridade)
 		r.With(middleware.RequirePermission("estrutura", "excluir")).Delete("/api/v1/crud/prioridades/{id}", h.CrudDeletePrioridade)
 
+		r.With(middleware.RequirePermission("estrutura", "visualizar")).Get("/api/v1/crud/tipos-local", h.CrudListTiposLocal)
+		r.With(middleware.RequirePermission("estrutura", "criar")).Post("/api/v1/crud/tipos-local", h.CrudCreateTipoLocal)
+		r.With(middleware.RequirePermission("estrutura", "excluir")).Delete("/api/v1/crud/tipos-local/{id}", h.CrudDeleteTipoLocal)
+
 		// CRUD Usuários & Perfis
 		r.With(middleware.RequirePermission("usuarios", "visualizar")).Get("/api/v1/crud/roles", h.CrudListRoles)
 		r.With(middleware.RequirePermission("usuarios", "visualizar")).Get("/api/v1/crud/usuarios", h.CrudListUsers)
 		r.With(middleware.RequirePermission("usuarios", "criar")).Post("/api/v1/crud/usuarios", h.CrudCreateUser)
+		r.With(middleware.RequirePermission("usuarios", "editar")).Put("/api/v1/crud/usuarios/{id}", h.CrudUpdateUser)
 		r.With(middleware.RequirePermission("usuarios", "editar")).Put("/api/v1/crud/usuarios/{id}/servicos", h.CrudSetUserServicos)
 	})
 

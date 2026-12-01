@@ -11,9 +11,13 @@ export interface User {
   username: string;
   nome_completo: string;
   nome_atendimento: string;
+  email?: string;
+  role_id?: number;
   role_nome?: string;
   unidade_id?: number;
+  unidade_nome?: string;
   is_superuser: boolean;
+  ativo?: boolean;
   ultimo_numero_local: string;
   servico_ids?: number[];
   permissions?: ModulePermission[];
@@ -271,10 +275,20 @@ export const api = {
       request<Prioridade>('/api/v1/crud/prioridades', { method: 'POST', body: JSON.stringify(data) }),
     deletePrioridade: (id: number) => request<{ status: string }>(`/api/v1/crud/prioridades/${id}`, { method: 'DELETE' }),
 
+    listTiposLocal: () => request<{ items: TipoLocal[] }>('/api/v1/crud/tipos-local'),
+    createTipoLocal: (data: { nome: string }) =>
+      request<TipoLocal>('/api/v1/crud/tipos-local', { method: 'POST', body: JSON.stringify(data) }),
+    deleteTipoLocal: (id: number) => request<{ status: string }>(`/api/v1/crud/tipos-local/${id}`, { method: 'DELETE' }),
+
     listRoles: () => request<{ items: Role[] }>('/api/v1/crud/roles'),
     listUsers: () => request<{ items: User[] }>('/api/v1/crud/usuarios'),
     createUser: (data: { username: string; password: string; nome_completo: string; nome_atendimento: string; email: string; role_id?: number; unidade_id?: number; is_superuser: boolean; servico_ids?: number[] }) =>
       request<User>('/api/v1/crud/usuarios', { method: 'POST', body: JSON.stringify(data) }),
+    updateUser: (userId: number, data: { nome_completo?: string; nome_atendimento?: string; email?: string; role_id?: number; unidade_id?: number; ativo?: boolean; is_superuser?: boolean }) =>
+      request<{ id: number; status: string }>(`/api/v1/crud/usuarios/${userId}`, {
+        method: 'PUT',
+        body: JSON.stringify(data),
+      }),
     setUserServicos: (userId: number, servico_ids: number[]) =>
       request<{ user_id: number; servico_ids: number[] }>(`/api/v1/crud/usuarios/${userId}/servicos`, {
         method: 'PUT',
